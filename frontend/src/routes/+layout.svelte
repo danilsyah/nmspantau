@@ -10,6 +10,7 @@
 	const pathname = $derived(page.url.pathname);
 	const isDashboard = $derived(pathname === '/');
 	const isOnus = $derived(pathname === '/onus' || pathname.startsWith('/onus/'));
+	const isAnomalies = $derived(pathname === '/anomalies' || pathname.startsWith('/anomalies/'));
 	const isAlerts = $derived(pathname === '/alerts' || pathname.startsWith('/alerts/'));
 	const isDevices = $derived(pathname === '/devices' || pathname.startsWith('/devices/'));
 	const isSettings = $derived(pathname === '/settings' || pathname.startsWith('/settings/'));
@@ -83,6 +84,28 @@
 					<path d="M5 12h14M12 5l7 7-7 7" stroke-linecap="round" stroke-linejoin="round" />
 				</svg>
 				ONU OLT
+			</a>
+			<a
+				class="nav-item"
+				class:active={isAnomalies}
+				href={resolve('/anomalies')}
+				aria-current={isAnomalies ? 'page' : undefined}
+			>
+				<svg
+					width="17"
+					height="17"
+					viewBox="0 0 24 24"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="2"
+				>
+					<path
+						d="M3 12h4l3-7 4 14 3-7h4"
+						stroke-linecap="round"
+						stroke-linejoin="round"
+					/>
+				</svg>
+				Anomali
 			</a>
 			<a
 				class="nav-item"

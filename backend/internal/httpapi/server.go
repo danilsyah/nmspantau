@@ -10,6 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"nmsjaringanku/backend/internal/alert"
+	"nmsjaringanku/backend/internal/anomaly"
 	"nmsjaringanku/backend/internal/appsettings"
 	"nmsjaringanku/backend/internal/device"
 	"nmsjaringanku/backend/internal/metrics"
@@ -29,6 +30,7 @@ type Server struct {
 	oltonus     oltonu.Store
 	oltPoller   oltonu.Poller
 	alerts      alert.Store
+	anomalies   anomaly.Store
 	appSettings appsettings.Store
 	whatsapp    wagateway.Store
 	waNotifier  *alert.WANotifier
@@ -55,6 +57,7 @@ func New(devices device.Store, metricStore metrics.Store, interfaceStore metrics
 		onuStore = oltonu.NewMySQLStore(db)
 	}
 	var alertStore alert.Store
+	var anomalyStore anomaly.Store
 	var appSettingsStore appsettings.Store
 	var whatsappStore wagateway.Store
 	var waNotifier *alert.WANotifier
@@ -62,6 +65,7 @@ func New(devices device.Store, metricStore metrics.Store, interfaceStore metrics
 	var tgNotifier *alert.TelegramNotifier
 	if db != nil {
 		alertStore = alert.NewMySQLStore(db)
+		anomalyStore = anomaly.NewMySQLStore(db)
 		appSettingsStore = appsettings.NewMySQLStore(db)
 		whatsappStore = wagateway.NewMySQLStore(db)
 		waNotifier = alert.NewWANotifier(whatsappStore, "", "", "", 5*time.Second).WithBrand(appSettingsStore)
@@ -82,6 +86,7 @@ func New(devices device.Store, metricStore metrics.Store, interfaceStore metrics
 		oltonus:     onuStore,
 		oltPoller:   oltonu.NewSNMPPoller(40 * time.Second),
 		alerts:      alertStore,
+		anomalies:   anomalyStore,
 		appSettings: appSettingsStore,
 		whatsapp:    whatsappStore,
 		waNotifier:  waNotifier,
@@ -107,6 +112,13 @@ func (s *Server) WithOLTONUs(store oltonu.Store, poller oltonu.Poller) *Server {
 func (s *Server) WithAlerts(store alert.Store) *Server {
 	if store != nil {
 		s.alerts = store
+	}
+	return s
+}
+
+func (s *Server) WithAnomalies(store anomaly.Store) *Server {
+	if store != nil {
+		s.anomalies = store
 	}
 	return s
 }
@@ -164,6 +176,7 @@ func (s *Server) Router() http.Handler {
 	v1.GET("/metrics/latest", s.listLatestMetrics)
 	v1.GET("/metrics/traffic", s.listTraffic)
 	v1.GET("/alerts", s.listAlerts)
+	v1.GET("/anomalies", s.listAnomalies)
 	v1.GET("/settings/branding", s.getBrandingSettings)
 	v1.PUT("/settings/branding", s.updateBrandingSettings)
 	v1.GET("/settings/whatsapp", s.getWhatsAppSettings)

@@ -343,3 +343,73 @@ export function connectionSummary(
 			return `SNMP ${device.snmpVersion} · :${device.snmpPort}`;
 	}
 }
+
+export type AnomalyCategory = 'pppoe' | 'onu' | 'interface';
+export type AnomalySeverity = 'flapping' | 'intermittent' | 'unstable';
+export type AnomalyWindow = '1h' | '6h' | '24h' | '7d';
+
+export interface AnomalyTransition {
+	status: 'online' | 'offline';
+	at: string;
+}
+
+export interface AnomalyItem {
+	category: AnomalyCategory;
+	severity: AnomalySeverity;
+	deviceId: number;
+	deviceName: string;
+	subjectKey: string;
+	subjectName: string;
+	identifier?: string;
+	ponPort?: string;
+	currentStatus: string;
+	rxPowerDbm?: number | null;
+	txPowerDbm?: number | null;
+	transitions: number;
+	offlineCount: number;
+	onlineCount: number;
+	flapsPerHour: number;
+	avgCycleSeconds?: number | null;
+	reason: string;
+	firstEventAt: string;
+	lastEventAt: string;
+	recentTransitions: AnomalyTransition[];
+}
+
+export interface AnomalySummary {
+	total: number;
+	flapping: number;
+	intermittent: number;
+	unstable: number;
+	pppoe: number;
+	onu: number;
+	interface: number;
+	totalTransitions: number;
+}
+
+export interface AnomalyReport {
+	window: AnomalyWindow;
+	generatedAt: string;
+	summary: AnomalySummary;
+	items: AnomalyItem[];
+}
+
+export const ANOMALY_CATEGORY_LABELS: Record<AnomalyCategory, string> = {
+	pppoe: 'PPPoE',
+	onu: 'ONU',
+	interface: 'Interface'
+};
+
+export const ANOMALY_SEVERITY_LABELS: Record<AnomalySeverity, string> = {
+	flapping: 'Flapping',
+	intermittent: 'Intermittent',
+	unstable: 'Tidak Stabil'
+};
+
+export function anomalyCategoryLabel(value: AnomalyCategory): string {
+	return ANOMALY_CATEGORY_LABELS[value] ?? value;
+}
+
+export function anomalySeverityLabel(value: AnomalySeverity): string {
+	return ANOMALY_SEVERITY_LABELS[value] ?? value;
+}

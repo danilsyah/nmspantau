@@ -3,6 +3,10 @@ import type {
 	AlertEvent,
 	AlertSource,
 	AlertStatus,
+	AnomalyCategory,
+	AnomalyReport,
+	AnomalySeverity,
+	AnomalyWindow,
 	BrandingSettings,
 	BrandingSettingsInput,
 	ConnectionTestResult,
@@ -327,6 +331,26 @@ export async function updateOnuAlias(
 		method: 'PATCH',
 		body: JSON.stringify({ alias })
 	});
+	return payload.data;
+}
+
+export async function listAnomalies(filters?: {
+	window?: AnomalyWindow;
+	category?: AnomalyCategory;
+	severity?: AnomalySeverity;
+	deviceId?: number;
+	minTransitions?: number;
+}): Promise<AnomalyReport> {
+	const params = new URLSearchParams();
+	if (filters?.window) params.set('window', filters.window);
+	if (filters?.category) params.set('category', filters.category);
+	if (filters?.severity) params.set('severity', filters.severity);
+	if (filters?.deviceId) params.set('deviceId', String(filters.deviceId));
+	if (filters?.minTransitions) params.set('minTransitions', String(filters.minTransitions));
+	const query = params.toString();
+	const payload = await request<{ data: AnomalyReport }>(
+		`/api/v1/anomalies${query ? `?${query}` : ''}`
+	);
 	return payload.data;
 }
 
