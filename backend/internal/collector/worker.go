@@ -50,11 +50,12 @@ type Worker struct {
 	concurrency int
 	retention   time.Duration
 
-	mu                    sync.Mutex
-	lastCounters          map[int64]counterSnapshot
-	lastInterfaceCounters map[interfaceKey]counterSnapshot
-	oltInFlight           map[int64]bool
-	lastPrunedAt          time.Time
+	mu                     sync.Mutex
+	lastCounters           map[int64]counterSnapshot
+	lastInterfaceCounters  map[interfaceKey]counterSnapshot
+	lastInterfaceCallerIDs map[interfaceKey]string
+	oltInFlight            map[int64]bool
+	lastPrunedAt           time.Time
 }
 
 func NewWorker(devices device.Store, metricStore metrics.Store, poller Poller, logger *slog.Logger, opts WorkerOptions) *Worker {
@@ -94,9 +95,10 @@ func NewWorker(devices device.Store, metricStore metrics.Store, poller Poller, l
 		oltTimeout:            oltTimeout,
 		concurrency:           concurrency,
 		retention:             opts.Retention,
-		lastCounters:          make(map[int64]counterSnapshot),
-		lastInterfaceCounters: make(map[interfaceKey]counterSnapshot),
-		oltInFlight:           make(map[int64]bool),
+		lastCounters:           make(map[int64]counterSnapshot),
+		lastInterfaceCounters:  make(map[interfaceKey]counterSnapshot),
+		lastInterfaceCallerIDs: make(map[interfaceKey]string),
+		oltInFlight:            make(map[int64]bool),
 	}
 }
 
@@ -270,8 +272,14 @@ func (w *Worker) recordInterfaces(ctx context.Context, deviceID int64, samples [
 		}
 		key := interfaceKey{deviceID: deviceID, name: sample.Name}
 		var rxBps, txBps *uint64
+		callerID := sample.CallerID
 		w.mu.Lock()
 		previous, ok := w.lastInterfaceCounters[key]
+		if callerID != "" {
+			w.lastInterfaceCallerIDs[key] = callerID
+		} else if cached, hasCached := w.lastInterfaceCallerIDs[key]; hasCached {
+			callerID = cached
+		}
 		w.mu.Unlock()
 		if ok {
 			rxBps = metrics.ComputeThroughputBps(previous.ifInOctets, sample.InOctets, previous.recordedAt, recordedAt)
@@ -294,6 +302,7 @@ func (w *Worker) recordInterfaces(ctx context.Context, deviceID int64, samples [
 			RxBps:      rxBps,
 			TxBps:      txBps,
 			Status:     sample.Status,
+			CallerID:   callerID,
 		})
 	}
 

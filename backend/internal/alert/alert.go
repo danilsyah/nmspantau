@@ -51,6 +51,8 @@ type Event struct {
 	Source           SourceType `json:"source"`
 	SubjectKey       string     `json:"subjectKey"`
 	SubjectName      string     `json:"subjectName"`
+	MACAddress       string     `json:"macAddress,omitempty"`
+	CallerID         string     `json:"callerId,omitempty"`
 	Status           Status     `json:"status"`
 	RxPowerDBm       *float64   `json:"rxPowerDbm,omitempty"`
 	TxPowerDBm       *float64   `json:"txPowerDbm,omitempty"`
@@ -105,6 +107,12 @@ func BuildMessageWithBrand(event Event, brand string, at time.Time) string {
 		fmt.Sprintf("Subjek: %s", event.SubjectName),
 	}
 	if event.Source == SourceONU {
+		mac := strings.ToUpper(strings.TrimSpace(event.MACAddress))
+		if mac == "" {
+			mac = "-"
+		}
+		lines = append(lines, fmt.Sprintf("MAC Address: %s", mac))
+
 		powerLabel := "Redaman"
 		if event.PowerIsLastKnown {
 			powerLabel = "Redaman terakhir"
@@ -115,6 +123,8 @@ func BuildMessageWithBrand(event Event, brand string, at time.Time) string {
 			formatDBm(event.RxPowerDBm),
 			formatDBm(event.TxPowerDBm),
 		))
+	} else if callerID := strings.TrimSpace(event.CallerID); callerID != "" {
+		lines = append(lines, fmt.Sprintf("Caller ID: %s", callerID))
 	}
 	lines = append(lines, fmt.Sprintf("Waktu: %s", timestamp))
 	return strings.Join(lines, "\n")

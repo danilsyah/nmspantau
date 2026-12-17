@@ -126,12 +126,20 @@ func (w *Worker) RunOnce(ctx context.Context) {
 		from, okFrom := alertableStatus(prev.status)
 		to, okTo := alertableStatus(current.status)
 		if okFrom && okTo && from != to {
-			if to == StatusOffline && current.event.Source == SourceONU &&
-				current.event.RxPowerDBm == nil && current.event.TxPowerDBm == nil &&
-				(prev.event.RxPowerDBm != nil || prev.event.TxPowerDBm != nil) {
-				current.event.RxPowerDBm = prev.event.RxPowerDBm
-				current.event.TxPowerDBm = prev.event.TxPowerDBm
-				current.event.PowerIsLastKnown = true
+			if to == StatusOffline && current.event.Source == SourceONU {
+				if current.event.MACAddress == "" && prev.event.MACAddress != "" {
+					current.event.MACAddress = prev.event.MACAddress
+				}
+				if current.event.RxPowerDBm == nil && current.event.TxPowerDBm == nil &&
+					(prev.event.RxPowerDBm != nil || prev.event.TxPowerDBm != nil) {
+					current.event.RxPowerDBm = prev.event.RxPowerDBm
+					current.event.TxPowerDBm = prev.event.TxPowerDBm
+					current.event.PowerIsLastKnown = true
+				}
+			}
+			if to == StatusOffline && current.event.Source == SourceInterface &&
+				current.event.CallerID == "" && prev.event.CallerID != "" {
+				current.event.CallerID = prev.event.CallerID
 			}
 			transitions = append(transitions, current)
 		}
@@ -171,6 +179,7 @@ func (w *Worker) snapshot(ctx context.Context) (map[string]stateEntry, error) {
 				Source:      SourceONU,
 				SubjectKey:  onu.Key,
 				SubjectName: onu.Name,
+				MACAddress:  onu.MACAddress,
 				RxPowerDBm:  onu.RxPowerDBm,
 				TxPowerDBm:  onu.TxPowerDBm,
 			},
@@ -191,6 +200,7 @@ func (w *Worker) snapshot(ctx context.Context) (map[string]stateEntry, error) {
 				Source:      SourceInterface,
 				SubjectKey:  iface.Name,
 				SubjectName: iface.Name,
+				CallerID:    iface.CallerID,
 			},
 		}
 	}

@@ -28,6 +28,7 @@ type InterfaceRecordInput struct {
 	RxBps      *uint64
 	TxBps      *uint64
 	Status     string
+	CallerID   string
 }
 
 // InterfaceState is the latest operational state of a single interface.
@@ -36,6 +37,7 @@ type InterfaceState struct {
 	DeviceName string
 	Name       string
 	Status     string
+	CallerID   string
 	RecordedAt time.Time
 }
 
@@ -70,8 +72,8 @@ func (s *MySQLInterfaceStore) RecordBatch(ctx context.Context, inputs []Interfac
 	statement, err := tx.PrepareContext(ctx,
 		`INSERT INTO network_interface_metrics (
 			device_id, interface_name, recorded_at,
-			in_octets, out_octets, rx_bps, tx_bps, oper_status
-		 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			in_octets, out_octets, rx_bps, tx_bps, oper_status, caller_id
+		 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 	)
 	if err != nil {
 		return fmt.Errorf("prepare interface metrics insert: %w", err)
@@ -87,7 +89,7 @@ func (s *MySQLInterfaceStore) RecordBatch(ctx context.Context, inputs []Interfac
 			input.DeviceID, input.Name, recordedAt,
 			nullUint64Ptr(input.InOctets), nullUint64Ptr(input.OutOctets),
 			nullUint64Ptr(input.RxBps), nullUint64Ptr(input.TxBps),
-			nullOperStatus(input.Status),
+			nullOperStatus(input.Status), strings.TrimSpace(input.CallerID),
 		); err != nil {
 			return fmt.Errorf("record interface %s for device %d: %w", input.Name, input.DeviceID, err)
 		}
@@ -200,7 +202,7 @@ func (s *MySQLInterfaceStore) Traffic(ctx context.Context, deviceID int64, name 
 // feeds the alert engine, which detects online/offline transitions over time.
 func (s *MySQLInterfaceStore) LatestStatuses(ctx context.Context) ([]InterfaceState, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT m.device_id, d.name, m.interface_name, COALESCE(m.oper_status, ''), m.recorded_at
+		`SELECT m.device_id, d.name, m.interface_name, COALESCE(m.oper_status, ''), COALESCE(m.caller_id, ''), m.recorded_at
 		 FROM network_interface_metrics m
 		 INNER JOIN rtrwnet_devices d ON d.id = m.device_id
 		 INNER JOIN (
@@ -219,7 +221,7 @@ func (s *MySQLInterfaceStore) LatestStatuses(ctx context.Context) ([]InterfaceSt
 	items := make([]InterfaceState, 0)
 	for rows.Next() {
 		var item InterfaceState
-		if err := rows.Scan(&item.DeviceID, &item.DeviceName, &item.Name, &item.Status, &item.RecordedAt); err != nil {
+		if err := rows.Scan(&item.DeviceID, &item.DeviceName, &item.Name, &item.Status, &item.CallerID, &item.RecordedAt); err != nil {
 			return nil, fmt.Errorf("scan interface status: %w", err)
 		}
 		items = append(items, item)

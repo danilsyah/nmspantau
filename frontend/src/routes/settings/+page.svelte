@@ -125,12 +125,19 @@
 			</div>
 
 			<div class="brand-preview">
-				<span class="brand-preview-label">Pratinjau pesan notifikasi ONU</span>
+				<span class="brand-preview-label">Pratinjau pesan notifikasi ONU &amp; PPPoE</span>
 				<pre>[{previewBrand}] ONU Online
 Perangkat: OLT-E-CDATA-01
 Subjek: epon 0/1/2 onu 6
+MAC Address: 78:1D:4A:82:FA:EC
 Redaman: Rx -18.24 dBm | Tx 1.89 dBm
-Waktu: 17 Des 2026 12.49 WIB</pre>
+Waktu: 17 Des 2026 12.49 WIB
+
+[{previewBrand}] Interface Offline
+Perangkat: RO-X86
+Subjek: &lt;pppoe-11wasti&gt;
+Caller ID: 78:1D:4A:82:FA:EC
+Waktu: 17 Des 2026 13.05 WIB</pre>
 			</div>
 
 			<div class="form-actions">

@@ -21,6 +21,7 @@ type InterfaceSample struct {
 	InOctets  *uint64
 	OutOctets *uint64
 	Status    string
+	CallerID  string
 }
 
 // Sample represents the raw telemetry collected from a single device poll.

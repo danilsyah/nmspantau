@@ -108,6 +108,38 @@ func TestCollectMikrotikInterfacesIncludesVirtual(t *testing.T) {
 	}
 }
 
+func TestApplyMikrotikPPPCallerIDs(t *testing.T) {
+	samples := []InterfaceSample{
+		{Name: "ether1"},
+		{Name: "<pppoe-11wasti>"},
+		{Name: "<pppoe-10sinarrahayu>"},
+		{Name: "pppoe-02angga"},
+	}
+	activeRows := []map[string]string{
+		{"name": "11wasti", "caller-id": "78:1D:4A:82:FA:EC"},
+	}
+	secretRows := []map[string]string{
+		{"name": "11wasti", "last-caller-id": "AA:BB:CC:DD:EE:00"},
+		{"name": "10sinarrahayu", "last-caller-id": "C4:AD:34:12:34:56"},
+		{"name": "02angga", "caller-id": "E8:B5:41:34:8E:AB"},
+	}
+
+	applyMikrotikPPPCallerIDs(samples, activeRows, secretRows)
+
+	if samples[0].CallerID != "" {
+		t.Fatalf("expected non-PPPoE interface to have empty caller ID, got %q", samples[0].CallerID)
+	}
+	if samples[1].CallerID != "78:1D:4A:82:FA:EC" {
+		t.Fatalf("expected active caller ID to win, got %q", samples[1].CallerID)
+	}
+	if samples[2].CallerID != "C4:AD:34:12:34:56" {
+		t.Fatalf("expected secret last-caller-id fallback, got %q", samples[2].CallerID)
+	}
+	if samples[3].CallerID != "E8:B5:41:34:8E:AB" {
+		t.Fatalf("expected secret caller-id fallback, got %q", samples[3].CallerID)
+	}
+}
+
 func TestSumMikrotikInterfaceBytesPrefersPhysical(t *testing.T) {
 	rows := []map[string]string{
 		{"name": "lo", "type": "loopback", "rx-byte": "999", "tx-byte": "999"},

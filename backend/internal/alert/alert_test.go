@@ -25,6 +25,7 @@ func TestBuildMessage(t *testing.T) {
 		DeviceName:  "OLT-Central",
 		Source:      SourceONU,
 		SubjectName: "Rumah Pak Budi",
+		MACAddress:  "78:1d:4a:82:fa:ec",
 		Status:      StatusOffline,
 		RxPowerDBm:  &rx,
 		TxPowerDBm:  &tx,
@@ -35,6 +36,7 @@ func TestBuildMessage(t *testing.T) {
 		"[RT/RWNet] ONU Offline",
 		"Perangkat: OLT-Central",
 		"Subjek: Rumah Pak Budi",
+		"MAC Address: 78:1D:4A:82:FA:EC",
 		"Redaman: Rx -18.24 dBm | Tx 1.89 dBm",
 		"Waktu: 14 Des 2026 10.04 WIB",
 	} {
@@ -48,11 +50,36 @@ func TestBuildMessage(t *testing.T) {
 		t.Fatalf("unexpected custom brand message: %q", custom)
 	}
 
+	pppoeEvent := Event{
+		DeviceName:  "RO-X86",
+		Source:      SourceInterface,
+		SubjectName: "<pppoe-11wasti>",
+		CallerID:    "C4:AD:34:12:34:56",
+		Status:      StatusOffline,
+	}
+	pppoeMessage := BuildMessageWithBrand(pppoeEvent, "AsyaRaya.Net", at)
+	for _, want := range []string{
+		"[AsyaRaya.Net] Interface Offline",
+		"Perangkat: RO-X86",
+		"Subjek: <pppoe-11wasti>",
+		"Caller ID: C4:AD:34:12:34:56",
+		"Waktu: 14 Des 2026 10.04 WIB",
+	} {
+		if !strings.Contains(pppoeMessage, want) {
+			t.Fatalf("pppoe message %q does not contain %q", pppoeMessage, want)
+		}
+	}
+
 	event.Source = SourceInterface
 	event.SubjectName = "ether1"
+	event.MACAddress = ""
+	event.CallerID = ""
 	event.Status = StatusOnline
 	message = BuildMessage(event, at)
-	if !strings.Contains(message, "[RT/RWNet] Interface Online") || strings.Contains(message, "Redaman") {
+	if !strings.Contains(message, "[RT/RWNet] Interface Online") ||
+		strings.Contains(message, "Redaman") ||
+		strings.Contains(message, "MAC Address") ||
+		strings.Contains(message, "Caller ID") {
 		t.Fatalf("unexpected interface message: %q", message)
 	}
 }

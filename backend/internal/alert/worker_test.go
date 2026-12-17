@@ -255,9 +255,19 @@ func TestWorkerIncludesBrandAndLastKnownOpticalPowerOnOffline(t *testing.T) {
 				DeviceName: "OLT-E-CDATA-01",
 				Key:        "onu-6",
 				Name:       "epon 0/1/2 onu 6",
+				MACAddress: "78:1d:4a:82:fa:ec",
 				Status:     "online",
 				RxPowerDBm: &rx,
 				TxPowerDBm: &tx,
+			},
+		},
+		interfaces: []metrics.InterfaceState{
+			{
+				DeviceID:   2,
+				DeviceName: "RO-X86",
+				Name:       "<pppoe-11wasti>",
+				Status:     "up",
+				CallerID:   "C4:AD:34:12:34:56",
 			},
 		},
 	}
@@ -279,18 +289,33 @@ func TestWorkerIncludesBrandAndLastKnownOpticalPowerOnOffline(t *testing.T) {
 	source.onus[0].Status = "offline"
 	source.onus[0].RxPowerDBm = nil
 	source.onus[0].TxPowerDBm = nil
+	source.interfaces[0].Status = "down"
+	source.interfaces[0].CallerID = ""
 	worker.RunOnce(ctx)
 
-	if len(tgNotifier.events) != 1 {
-		t.Fatalf("expected 1 Telegram event, got %d", len(tgNotifier.events))
+	if len(tgNotifier.events) != 2 {
+		t.Fatalf("expected 2 Telegram events, got %d", len(tgNotifier.events))
 	}
-	msg := tgNotifier.events[0].Message
+	bySource := make(map[SourceType]string)
+	for _, ev := range tgNotifier.events {
+		bySource[ev.Source] = ev.Message
+	}
 	for _, want := range []string{
 		"[Nusantara WiFi] ONU Offline",
+		"MAC Address: 78:1D:4A:82:FA:EC",
 		"Redaman terakhir: Rx -21.45 dBm | Tx 2.10 dBm",
 	} {
-		if !strings.Contains(msg, want) {
-			t.Fatalf("expected %q in message %q", want, msg)
+		if !strings.Contains(bySource[SourceONU], want) {
+			t.Fatalf("expected %q in ONU message %q", want, bySource[SourceONU])
+		}
+	}
+	for _, want := range []string{
+		"[Nusantara WiFi] Interface Offline",
+		"Subjek: <pppoe-11wasti>",
+		"Caller ID: C4:AD:34:12:34:56",
+	} {
+		if !strings.Contains(bySource[SourceInterface], want) {
+			t.Fatalf("expected %q in interface message %q", want, bySource[SourceInterface])
 		}
 	}
 }

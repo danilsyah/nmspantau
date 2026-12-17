@@ -100,6 +100,22 @@ func (p *MikrotikPoller) pollAPI(ctx context.Context, dev device.Device, now tim
 			rows = append(rows, re.Map)
 		}
 		sample.Interfaces = collectMikrotikInterfaces(rows)
+		if hasPPPoEInterfaces(sample.Interfaces) {
+			var activeRows, secretRows []map[string]string
+			if active, err := client.Run("/ppp/active/print", "=.proplist=name,caller-id"); err == nil {
+				activeRows = make([]map[string]string, 0, len(active.Re))
+				for _, re := range active.Re {
+					activeRows = append(activeRows, re.Map)
+				}
+			}
+			if secrets, err := client.Run("/ppp/secret/print", "=.proplist=name,caller-id,last-caller-id"); err == nil {
+				secretRows = make([]map[string]string, 0, len(secrets.Re))
+				for _, re := range secrets.Re {
+					secretRows = append(secretRows, re.Map)
+				}
+			}
+			applyMikrotikPPPCallerIDs(sample.Interfaces, activeRows, secretRows)
+		}
 		sample.IfInOctets, sample.IfOutOctets = sumInterfaceSamples(sample.Interfaces)
 	}
 
@@ -184,6 +200,23 @@ func (p *MikrotikPoller) pollHTTP(ctx context.Context, dev device.Device, now ti
 			rows = append(rows, stringifyMap(item))
 		}
 		sample.Interfaces = collectMikrotikInterfaces(rows)
+		if hasPPPoEInterfaces(sample.Interfaces) {
+			var activeRaw, secretRaw []map[string]any
+			var activeRows, secretRows []map[string]string
+			if err := p.getREST(ctx, baseURL+"/rest/ppp/active", dev, &activeRaw); err == nil {
+				activeRows = make([]map[string]string, 0, len(activeRaw))
+				for _, item := range activeRaw {
+					activeRows = append(activeRows, stringifyMap(item))
+				}
+			}
+			if err := p.getREST(ctx, baseURL+"/rest/ppp/secret", dev, &secretRaw); err == nil {
+				secretRows = make([]map[string]string, 0, len(secretRaw))
+				for _, item := range secretRaw {
+					secretRows = append(secretRows, stringifyMap(item))
+				}
+			}
+			applyMikrotikPPPCallerIDs(sample.Interfaces, activeRows, secretRows)
+		}
 		sample.IfInOctets, sample.IfOutOctets = sumInterfaceSamples(sample.Interfaces)
 	}
 
@@ -285,6 +318,67 @@ func collectMikrotikInterfaces(rows []map[string]string) []InterfaceSample {
 	}
 
 	return samples
+}
+
+func hasPPPoEInterfaces(samples []InterfaceSample) bool {
+	for _, sample := range samples {
+		if pppoeUsernameFromInterface(sample.Name) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// applyMikrotikPPPCallerIDs attaches PPPoE Caller IDs to matching PPPoE
+// interfaces using active sessions first and secret last-caller-id as fallback.
+func applyMikrotikPPPCallerIDs(samples []InterfaceSample, activeRows, secretRows []map[string]string) {
+	if len(samples) == 0 || (len(activeRows) == 0 && len(secretRows) == 0) {
+		return
+	}
+
+	callerByUser := make(map[string]string, len(activeRows)+len(secretRows))
+	for _, row := range secretRows {
+		user := strings.ToLower(strings.TrimSpace(row["name"]))
+		if user == "" {
+			continue
+		}
+		callerID := strings.TrimSpace(row["last-caller-id"])
+		if callerID == "" {
+			callerID = strings.TrimSpace(row["caller-id"])
+		}
+		if callerID != "" {
+			callerByUser[user] = callerID
+		}
+	}
+	for _, row := range activeRows {
+		user := strings.ToLower(strings.TrimSpace(row["name"]))
+		callerID := strings.TrimSpace(row["caller-id"])
+		if user != "" && callerID != "" {
+			callerByUser[user] = callerID
+		}
+	}
+
+	for i := range samples {
+		user := pppoeUsernameFromInterface(samples[i].Name)
+		if user == "" {
+			continue
+		}
+		if callerID, ok := callerByUser[strings.ToLower(user)]; ok {
+			samples[i].CallerID = callerID
+		}
+	}
+}
+
+func pppoeUsernameFromInterface(name string) string {
+	trimmed := strings.TrimSpace(name)
+	lower := strings.ToLower(trimmed)
+	if strings.HasPrefix(lower, "<pppoe-") && strings.HasSuffix(trimmed, ">") && len(trimmed) > len("<pppoe->") {
+		return strings.TrimSpace(trimmed[len("<pppoe-") : len(trimmed)-1])
+	}
+	if strings.HasPrefix(lower, "pppoe-") && len(trimmed) > len("pppoe-") {
+		return strings.TrimSpace(trimmed[len("pppoe-"):])
+	}
+	return ""
 }
 
 // sumMikrotikInterfaceBytes keeps the historical device-wide aggregate:

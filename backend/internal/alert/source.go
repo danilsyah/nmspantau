@@ -16,6 +16,7 @@ type ONUState struct {
 	DeviceName string
 	Key        string
 	Name       string
+	MACAddress string
 	Status     string
 	RxPowerDBm *float64
 	TxPowerDBm *float64
@@ -37,7 +38,7 @@ func NewMySQLSource(db *sql.DB) *MySQLSource {
 
 func (s *MySQLSource) CurrentONUs(ctx context.Context) ([]ONUState, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT o.device_id, d.name, o.onu_key, o.pon_port, o.onu_number, o.alias, o.olt_name, o.status,
+		`SELECT o.device_id, d.name, o.onu_key, o.pon_port, o.onu_number, o.mac_address, o.alias, o.olt_name, o.status,
 		        o.rx_power_dbm, o.tx_power_dbm
 		 FROM olt_onus o
 		 INNER JOIN rtrwnet_devices d ON d.id = o.device_id`,
@@ -60,10 +61,11 @@ func (s *MySQLSource) CurrentONUs(ctx context.Context) ([]ONUState, error) {
 		)
 		if err := rows.Scan(
 			&item.DeviceID, &item.DeviceName, &item.Key, &ponPort, &onuNumber,
-			&alias, &oltName, &item.Status, &rxPower, &txPower,
+			&item.MACAddress, &alias, &oltName, &item.Status, &rxPower, &txPower,
 		); err != nil {
 			return nil, fmt.Errorf("scan onu state: %w", err)
 		}
+		item.MACAddress = strings.TrimSpace(item.MACAddress)
 		item.Name = onuDisplayName(alias, oltName, ponPort, onuNumber)
 		if rxPower.Valid {
 			v := rxPower.Float64
