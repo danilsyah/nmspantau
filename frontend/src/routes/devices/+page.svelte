@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import type { ActionData, PageData } from './$types';
+	import TablePagination from '#lib/components/TablePagination.svelte';
 	import { formatBps, formatDateTime, formatLatency } from '#lib/format';
 	import { connectionSummary, statusLabel, typeLabel, type DeviceStatus } from '#lib/types';
 
@@ -8,6 +9,8 @@
 
 	let search = $state('');
 	let statusFilter = $state<'all' | DeviceStatus>('all');
+	let page = $state(1);
+	let pageSize = $state(10);
 
 	const devices = $derived(data.devices);
 	const latestMetrics = $derived(data.latestMetrics);
@@ -21,6 +24,16 @@
 
 			return matchesStatus && matchesTerm;
 		});
+	});
+	const totalPages = $derived(Math.max(1, Math.ceil(filteredDevices.length / pageSize)));
+	const currentPage = $derived(Math.min(Math.max(1, page), totalPages));
+	const paginatedDevices = $derived(
+		filteredDevices.slice((currentPage - 1) * pageSize, currentPage * pageSize)
+	);
+
+	$effect(() => {
+		void [search, statusFilter];
+		page = 1;
 	});
 
 	const filterTabs: { value: 'all' | DeviceStatus; label: string }[] = [
@@ -168,7 +181,7 @@
 					</tr>
 				</thead>
 				<tbody>
-					{#each filteredDevices as device (device.id)}
+					{#each paginatedDevices as device (device.id)}
 						{@const metric = latestMetrics[device.id]}
 						<tr>
 							<td>
@@ -208,5 +221,11 @@
 				</tbody>
 			</table>
 		</div>
+		<TablePagination
+			totalItems={filteredDevices.length}
+			bind:page
+			bind:pageSize
+			itemLabel="perangkat"
+		/>
 	{/if}
 </section>

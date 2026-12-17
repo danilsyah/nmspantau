@@ -2,6 +2,7 @@
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { SvelteSet } from 'svelte/reactivity';
+	import TablePagination from '#lib/components/TablePagination.svelte';
 	import { formatDateTime, formatDbm, formatDurationSeconds } from '#lib/format';
 	import {
 		RX_GRADE_THRESHOLDS,
@@ -45,6 +46,8 @@
 	let gradeFilter = $state('all');
 	let sortKey = $state<SortKey | null>(null);
 	let sortDirection = $state<SortDirection>('asc');
+	let page = $state(1);
+	let pageSize = $state(25);
 	let editingOnuId = $state<number | null>(null);
 	let aliasDraft = $state('');
 	let syncing = $state(false);
@@ -171,6 +174,17 @@
 			}
 			return compareSortValues(left, right) * direction;
 		});
+	});
+
+	const totalPages = $derived(Math.max(1, Math.ceil(sortedOnus.length / pageSize)));
+	const currentPage = $derived(Math.min(Math.max(1, page), totalPages));
+	const paginatedOnus = $derived(
+		sortedOnus.slice((currentPage - 1) * pageSize, currentPage * pageSize)
+	);
+
+	$effect(() => {
+		void [search, statusFilter, ponFilter, gradeFilter, sortKey, sortDirection];
+		page = 1;
 	});
 
 	function toggleSort(key: SortKey) {
@@ -382,7 +396,7 @@
 					</tr>
 				</thead>
 				<tbody>
-					{#each sortedOnus as item (item.id)}
+					{#each paginatedOnus as item (item.id)}
 						{@const grade = gradeOf(item)}
 						{@const startedAt = resolveStartedAt(item)}
 						<tr>
@@ -527,5 +541,11 @@
 				</tbody>
 			</table>
 		</div>
+		<TablePagination
+			totalItems={sortedOnus.length}
+			bind:page
+			bind:pageSize
+			itemLabel="ONU"
+		/>
 	{/if}
 </section>

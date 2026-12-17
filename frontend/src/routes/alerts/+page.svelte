@@ -2,11 +2,11 @@
 	import { onMount } from 'svelte';
 	import { refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import TablePagination from '#lib/components/TablePagination.svelte';
 	import { formatDateTime } from '#lib/format';
 	import {
 		alertSourceLabel,
 		alertStatusLabel,
-		type AlertEvent,
 		type AlertSource,
 		type AlertStatus
 	} from '#lib/types';
@@ -23,6 +23,8 @@
 	let search = $state('');
 	let sourceFilter = $state<'all' | AlertSource>('all');
 	let statusFilter = $state<'all' | AlertStatus>('all');
+	let page = $state(1);
+	let pageSize = $state(20);
 
 	const timeFormatter = new Intl.DateTimeFormat('id-ID', {
 		hour: '2-digit',
@@ -91,6 +93,16 @@
 
 			return matchesSource && matchesStatus && matchesTerm;
 		});
+	});
+	const totalPages = $derived(Math.max(1, Math.ceil(filteredAlerts.length / pageSize)));
+	const currentPage = $derived(Math.min(Math.max(1, page), totalPages));
+	const paginatedAlerts = $derived(
+		filteredAlerts.slice((currentPage - 1) * pageSize, currentPage * pageSize)
+	);
+
+	$effect(() => {
+		void [search, sourceFilter, statusFilter];
+		page = 1;
 	});
 
 	const sourceFilters: { value: 'all' | AlertSource; label: string }[] = [
@@ -292,7 +304,7 @@
 					</tr>
 				</thead>
 				<tbody>
-					{#each filteredAlerts as alert (alert.id)}
+					{#each paginatedAlerts as alert (alert.id)}
 						<tr>
 							<td class="mono">{formatDateTime(alert.createdAt)}</td>
 							<td>
@@ -360,5 +372,12 @@
 				</tbody>
 			</table>
 		</div>
+		<TablePagination
+			totalItems={filteredAlerts.length}
+			bind:page
+			bind:pageSize
+			pageSizeOptions={[10, 20, 50, 100]}
+			itemLabel="notifikasi"
+		/>
 	{/if}
 </section>

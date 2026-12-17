@@ -3,6 +3,7 @@
 	import { refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import type { PageData } from './$types';
+	import TablePagination from '#lib/components/TablePagination.svelte';
 	import TrafficChart from '#lib/components/TrafficChart.svelte';
 	import { formatBps, formatDateTime, formatLatency, formatPercent } from '#lib/format';
 	import { pingStatusLabel, statusLabel, typeLabel, type PingDeviceTargetHealth } from '#lib/types';
@@ -127,10 +128,19 @@
 		unknown: devices.filter((device) => device.status === 'unknown').length
 	});
 
+	let devicePage = $state(1);
+	let devicePageSize = $state(5);
+
+	const sortedDevices = $derived(
+		[...devices].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+	);
+	const deviceTotalPages = $derived(Math.max(1, Math.ceil(sortedDevices.length / devicePageSize)));
+	const deviceCurrentPage = $derived(Math.min(Math.max(1, devicePage), deviceTotalPages));
 	const recentDevices = $derived(
-		[...devices]
-			.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-			.slice(0, 5)
+		sortedDevices.slice(
+			(deviceCurrentPage - 1) * devicePageSize,
+			deviceCurrentPage * devicePageSize
+		)
 	);
 </script>
 
@@ -389,7 +399,7 @@
 	<div class="card-head">
 		<div>
 			<h2 class="card-title">Perangkat terbaru</h2>
-			<p class="card-subtitle">Lima perangkat yang terakhir didaftarkan.</p>
+			<p class="card-subtitle">Perangkat yang terdaftar di sistem, diurutkan dari yang terbaru.</p>
 		</div>
 		<a class="link" href={resolve('/devices')}>Lihat semua perangkat →</a>
 	</div>
@@ -452,5 +462,12 @@
 				</tbody>
 			</table>
 		</div>
+		<TablePagination
+			totalItems={sortedDevices.length}
+			bind:page={devicePage}
+			bind:pageSize={devicePageSize}
+			pageSizeOptions={[5, 10, 25, 50]}
+			itemLabel="perangkat"
+		/>
 	{/if}
 </section>

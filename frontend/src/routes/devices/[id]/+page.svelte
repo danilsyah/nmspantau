@@ -2,6 +2,7 @@
 	import { resolve } from '$app/paths';
 	import DeviceForm from '#lib/components/DeviceForm.svelte';
 	import OltOnuTable from '#lib/components/OltOnuTable.svelte';
+	import TablePagination from '#lib/components/TablePagination.svelte';
 	import TrafficChart from '#lib/components/TrafficChart.svelte';
 	import type { ActionData, PageData } from './$types';
 	import { formatBps, formatDateTime, formatLatency, formatPercent } from '#lib/format';
@@ -27,6 +28,9 @@
 		return parts.join('&');
 	}
 
+	let pingPage = $state(1);
+	let pingPageSize = $state(10);
+
 	const recentPings = $derived.by(() => {
 		const latest: typeof data.pingChecks = [];
 		for (const check of [...data.pingChecks].reverse()) {
@@ -36,6 +40,11 @@
 		}
 		return latest;
 	});
+	const pingTotalPages = $derived(Math.max(1, Math.ceil(recentPings.length / pingPageSize)));
+	const pingCurrentPage = $derived(Math.min(Math.max(1, pingPage), pingTotalPages));
+	const paginatedPings = $derived(
+		recentPings.slice((pingCurrentPage - 1) * pingPageSize, pingCurrentPage * pingPageSize)
+	);
 	const values = $derived(
 		form?.values && Object.keys(form.values).length > 0
 			? form.values
@@ -256,7 +265,7 @@
 								</tr>
 							</thead>
 							<tbody>
-								{#each recentPings as check (check.id)}
+								{#each paginatedPings as check (check.id)}
 									<tr>
 										<td>
 											<strong>{check.targetName}</strong>
@@ -274,6 +283,13 @@
 							</tbody>
 						</table>
 					</div>
+					<TablePagination
+						totalItems={recentPings.length}
+						bind:page={pingPage}
+						bind:pageSize={pingPageSize}
+						pageSizeOptions={[5, 10, 25, 50]}
+						itemLabel="target"
+					/>
 				{/if}
 			</div>
 		{/if}
