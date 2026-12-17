@@ -39,15 +39,15 @@ func TestBuildAnomalyMessageWithBrand(t *testing.T) {
 	}, anomaly.Window6h, "AsyaRaya.Net", at)
 
 	for _, want := range []string{
-		"[AsyaRaya.Net] Anomali Flapping · ONU",
-		"Perangkat: OLT-E-CDATA-01",
-		"Subjek: Rumah Pak Budi (PON 0/1/2)",
-		"MAC Address: E4:BD:4B:B1:FE:9A",
-		"Status saat ini: Online",
-		"Redaman: Rx -28.40 dBm | Tx 1.85 dBm",
-		"Indikasi: Flapping berat (10 transisi, 5× putus)",
-		"Rentang pantau: 6 jam terakhir",
-		"Waktu: 17 Des 2026 14.05 WIB",
+		"🚨 [AsyaRaya.Net] Anomali Flapping · ONU",
+		"🖥️ Perangkat: OLT-E-CDATA-01",
+		"📡 Subjek: Rumah Pak Budi (PON 0/1/2)",
+		"🔗 MAC Address: E4:BD:4B:B1:FE:9A",
+		"📌 Status saat ini: 🟢 Online",
+		"📶 Redaman: Rx -28.40 dBm | Tx 1.85 dBm",
+		"📈 Indikasi: Flapping berat (10 transisi, 5× putus)",
+		"⏱️ Rentang pantau: 6 jam terakhir",
+		"🕒 Waktu: 17 Des 2026 14.05 WIB",
 	} {
 		if !strings.Contains(onuMsg, want) {
 			t.Fatalf("ONU anomaly message %q missing %q", onuMsg, want)
@@ -65,10 +65,10 @@ func TestBuildAnomalyMessageWithBrand(t *testing.T) {
 	}, anomaly.Window6h, "AsyaRaya.Net", at)
 
 	for _, want := range []string{
-		"[AsyaRaya.Net] Anomali Intermittent · PPPoE",
-		"Subjek: <pppoe-196sujadi>",
-		"Caller ID: E0:1C:FC:F8:40:F1",
-		"Status saat ini: Offline",
+		"⚠️ [AsyaRaya.Net] Anomali Intermittent · PPPoE",
+		"🌐 Subjek: <pppoe-196sujadi>",
+		"🏷️ Caller ID: E0:1C:FC:F8:40:F1",
+		"📌 Status saat ini: 🔴 Offline",
 	} {
 		if !strings.Contains(pppoeMsg, want) {
 			t.Fatalf("PPPoE anomaly message %q missing %q", pppoeMsg, want)

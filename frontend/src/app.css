@@ -803,6 +803,7 @@ h1 {
 
 .table-wrap {
 	overflow-x: auto;
+	-webkit-overflow-scrolling: touch;
 }
 
 table {
@@ -820,6 +821,7 @@ thead th {
 	letter-spacing: 0.08em;
 	text-align: left;
 	text-transform: uppercase;
+	white-space: nowrap;
 	color: var(--muted);
 }
 
@@ -827,6 +829,7 @@ tbody td {
 	padding: 14px 22px;
 	border-bottom: 1px solid #eef2f7;
 	vertical-align: middle;
+	white-space: nowrap;
 }
 
 tbody tr:last-child td {
@@ -871,6 +874,7 @@ tbody tr:hover {
 	background: var(--surface-muted);
 	font-size: 12px;
 	font-weight: 600;
+	white-space: nowrap;
 	color: #475569;
 }
 
@@ -882,6 +886,7 @@ tbody tr:hover {
 	border-radius: 999px;
 	font-size: 12px;
 	font-weight: 600;
+	white-space: nowrap;
 }
 
 .status::before {
@@ -1619,6 +1624,7 @@ tbody tr:hover {
 	letter-spacing: inherit;
 	text-align: inherit;
 	text-transform: inherit;
+	white-space: nowrap;
 	cursor: pointer;
 }
 
@@ -1663,7 +1669,7 @@ tbody tr:hover {
 
 .alias-form {
 	display: flex;
-	flex-wrap: wrap;
+	flex-wrap: nowrap;
 	align-items: center;
 	gap: 6px;
 }
@@ -1762,13 +1768,14 @@ tbody tr:hover {
 
 .alert-wa .device-ip {
 	display: block;
-	max-width: 170px;
-	overflow: hidden;
-	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
 .alert-wa .alert-error {
+	max-width: 280px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 	color: var(--danger);
 }
 
@@ -1785,7 +1792,8 @@ tbody tr:hover {
 }
 
 .alert-payload pre {
-	max-width: 360px;
+	min-width: 280px;
+	max-width: 380px;
 	margin: 8px 0 0;
 	padding: 10px 12px;
 	border: 1px solid var(--border);
@@ -2116,13 +2124,9 @@ tbody tr:hover {
 	gap: 4px;
 }
 
-.anomaly-severity-cell {
-	max-width: 240px;
-}
-
 .anomaly-meta {
 	display: flex;
-	flex-wrap: wrap;
+	flex-wrap: nowrap;
 	align-items: center;
 	gap: 5px;
 }

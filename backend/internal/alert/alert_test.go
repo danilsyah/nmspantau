@@ -33,12 +33,12 @@ func TestBuildMessage(t *testing.T) {
 
 	message := BuildMessage(event, at)
 	for _, want := range []string{
-		"[RT/RWNet] ONU Offline",
-		"Perangkat: OLT-Central",
-		"Subjek: Rumah Pak Budi",
-		"MAC Address: 78:1D:4A:82:FA:EC",
-		"Redaman: Rx -18.24 dBm | Tx 1.89 dBm",
-		"Waktu: 14 Des 2026 10.04 WIB",
+		"🔴 [RT/RWNet] ONU Offline",
+		"🖥️ Perangkat: OLT-Central",
+		"📡 Subjek: Rumah Pak Budi",
+		"🔗 MAC Address: 78:1D:4A:82:FA:EC",
+		"📶 Redaman: Rx -18.24 dBm | Tx 1.89 dBm",
+		"🕒 Waktu: 14 Des 2026 10.04 WIB",
 	} {
 		if !strings.Contains(message, want) {
 			t.Fatalf("message %q does not contain %q", message, want)
@@ -46,7 +46,7 @@ func TestBuildMessage(t *testing.T) {
 	}
 
 	custom := BuildMessageWithBrand(event, "Jaringanku Fiber", at)
-	if !strings.HasPrefix(custom, "[Jaringanku Fiber] ONU Offline\n") {
+	if !strings.HasPrefix(custom, "🔴 [Jaringanku Fiber] ONU Offline\n") {
 		t.Fatalf("unexpected custom brand message: %q", custom)
 	}
 
@@ -59,11 +59,11 @@ func TestBuildMessage(t *testing.T) {
 	}
 	pppoeMessage := BuildMessageWithBrand(pppoeEvent, "AsyaRaya.Net", at)
 	for _, want := range []string{
-		"[AsyaRaya.Net] Interface Offline",
-		"Perangkat: RO-X86",
-		"Subjek: <pppoe-11wasti>",
-		"Caller ID: C4:AD:34:12:34:56",
-		"Waktu: 14 Des 2026 10.04 WIB",
+		"🔴 [AsyaRaya.Net] Interface Offline",
+		"🖥️ Perangkat: RO-X86",
+		"🌐 Subjek: <pppoe-11wasti>",
+		"🏷️ Caller ID: C4:AD:34:12:34:56",
+		"🕒 Waktu: 14 Des 2026 10.04 WIB",
 	} {
 		if !strings.Contains(pppoeMessage, want) {
 			t.Fatalf("pppoe message %q does not contain %q", pppoeMessage, want)
@@ -76,7 +76,8 @@ func TestBuildMessage(t *testing.T) {
 	event.CallerID = ""
 	event.Status = StatusOnline
 	message = BuildMessage(event, at)
-	if !strings.Contains(message, "[RT/RWNet] Interface Online") ||
+	if !strings.Contains(message, "🟢 [RT/RWNet] Interface Online") ||
+		!strings.Contains(message, "🔌 Subjek: ether1") ||
 		strings.Contains(message, "Redaman") ||
 		strings.Contains(message, "MAC Address") ||
 		strings.Contains(message, "Caller ID") {
@@ -201,7 +202,7 @@ func TestWANotifierSendTestUsesStoredGroup(t *testing.T) {
 	if err := notifier.SendTest(context.Background()); err != nil {
 		t.Fatalf("send test message: %v", err)
 	}
-	if gotTarget != "120363000000000000@g.us" || !strings.Contains(gotMessage, "Pesan uji") {
+	if gotTarget != "120363000000000000@g.us" || !strings.Contains(gotMessage, "Pesan Uji") {
 		t.Fatalf("unexpected test payload: target=%q message=%q", gotTarget, gotMessage)
 	}
 }
@@ -279,7 +280,7 @@ func TestTelegramNotifierSendTest(t *testing.T) {
 	if err := notifier.SendTest(context.Background()); err != nil {
 		t.Fatalf("send telegram test: %v", err)
 	}
-	if gotBody.ChatID != "-100999" || !strings.Contains(gotBody.Text, "Pesan uji") {
+	if gotBody.ChatID != "-100999" || !strings.Contains(gotBody.Text, "Pesan Uji") {
 		t.Fatalf("unexpected telegram test payload: %+v", gotBody)
 	}
 }

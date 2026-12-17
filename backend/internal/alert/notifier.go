@@ -74,7 +74,7 @@ func (n *WANotifier) SendTest(ctx context.Context) error {
 		return ErrNotConfigured
 	}
 	brand := resolveBrandName(ctx, n.brand)
-	message := fmt.Sprintf("[%s] Pesan uji\nGateway WhatsApp berhasil terhubung ke grup notifikasi.", brand)
+	message := fmt.Sprintf("✅ [%s] Pesan Uji\n💬 Gateway WhatsApp berhasil terhubung ke grup notifikasi.", brand)
 	return n.client.Send(ctx, token, target, message)
 }
 
@@ -146,7 +146,7 @@ func (n *TelegramNotifier) SendTest(ctx context.Context) error {
 		return ErrNotConfigured
 	}
 	brand := resolveBrandName(ctx, n.brand)
-	message := fmt.Sprintf("[%s] Pesan uji\nBot Telegram berhasil terhubung ke chat notifikasi.", brand)
+	message := fmt.Sprintf("✅ [%s] Pesan Uji\n✈️ Bot Telegram berhasil terhubung ke chat notifikasi.", brand)
 	return n.client.Send(ctx, token, chatID, message)
 }
 

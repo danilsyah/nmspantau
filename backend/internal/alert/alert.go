@@ -91,12 +91,19 @@ func BuildMessageWithBrand(event Event, brand string, at time.Time) string {
 	}
 
 	label := "ONU"
+	subjectIcon := "📡"
 	if event.Source == SourceInterface {
 		label = "Interface"
+		subjectIcon = "🔌"
+		if isPPPoEName(event.SubjectName) || isPPPoEName(event.SubjectKey) {
+			subjectIcon = "🌐"
+		}
 	}
 	state := "Online"
+	statusIcon := "🟢"
 	if event.Status == StatusOffline {
 		state = "Offline"
+		statusIcon = "🔴"
 	}
 	local := at.In(jakarta)
 	timestamp := fmt.Sprintf(
@@ -105,32 +112,37 @@ func BuildMessageWithBrand(event Event, brand string, at time.Time) string {
 	)
 
 	lines := []string{
-		fmt.Sprintf("[%s] %s %s", brand, label, state),
-		fmt.Sprintf("Perangkat: %s", event.DeviceName),
-		fmt.Sprintf("Subjek: %s", event.SubjectName),
+		fmt.Sprintf("%s [%s] %s %s", statusIcon, brand, label, state),
+		fmt.Sprintf("🖥️ Perangkat: %s", event.DeviceName),
+		fmt.Sprintf("%s Subjek: %s", subjectIcon, event.SubjectName),
 	}
 	if event.Source == SourceONU {
 		mac := strings.ToUpper(strings.TrimSpace(event.MACAddress))
 		if mac == "" {
 			mac = "-"
 		}
-		lines = append(lines, fmt.Sprintf("MAC Address: %s", mac))
+		lines = append(lines, fmt.Sprintf("🔗 MAC Address: %s", mac))
 
 		powerLabel := "Redaman"
 		if event.PowerIsLastKnown {
 			powerLabel = "Redaman terakhir"
 		}
 		lines = append(lines, fmt.Sprintf(
-			"%s: Rx %s | Tx %s",
+			"📶 %s: Rx %s | Tx %s",
 			powerLabel,
 			formatDBm(event.RxPowerDBm),
 			formatDBm(event.TxPowerDBm),
 		))
 	} else if callerID := strings.TrimSpace(event.CallerID); callerID != "" {
-		lines = append(lines, fmt.Sprintf("Caller ID: %s", callerID))
+		lines = append(lines, fmt.Sprintf("🏷️ Caller ID: %s", callerID))
 	}
-	lines = append(lines, fmt.Sprintf("Waktu: %s", timestamp))
+	lines = append(lines, fmt.Sprintf("🕒 Waktu: %s", timestamp))
 	return strings.Join(lines, "\n")
+}
+
+func isPPPoEName(name string) bool {
+	lower := strings.ToLower(strings.TrimSpace(name))
+	return strings.HasPrefix(lower, "<pppoe-") || strings.HasPrefix(lower, "pppoe-")
 }
 
 func formatDBm(value *float64) string {
@@ -149,19 +161,25 @@ func BuildAnomalyMessageWithBrand(item anomaly.Item, window anomaly.Window, bran
 	}
 
 	severityLabel := "Tidak Stabil"
+	severityIcon := "⚡"
 	switch item.Severity {
 	case anomaly.SeverityFlapping:
 		severityLabel = "Flapping"
+		severityIcon = "🚨"
 	case anomaly.SeverityIntermittent:
 		severityLabel = "Intermittent"
+		severityIcon = "⚠️"
 	}
 
 	categoryLabel := "Interface"
+	subjectIcon := "🔌"
 	switch item.Category {
 	case anomaly.CategoryPPPoE:
 		categoryLabel = "PPPoE"
+		subjectIcon = "🌐"
 	case anomaly.CategoryONU:
 		categoryLabel = "ONU"
+		subjectIcon = "📡"
 	}
 
 	subjectLine := item.SubjectName
@@ -170,12 +188,12 @@ func BuildAnomalyMessageWithBrand(item anomaly.Item, window anomaly.Window, bran
 		subjectLine = fmt.Sprintf("%s (PON %s)", subjectLine, item.PONPort)
 	}
 
-	statusLabel := "Tidak diketahui"
+	statusLabel := "⚪ Tidak diketahui"
 	switch item.CurrentStatus {
 	case "online":
-		statusLabel = "Online"
+		statusLabel = "🟢 Online"
 	case "offline":
-		statusLabel = "Offline"
+		statusLabel = "🔴 Offline"
 	}
 
 	local := at.In(jakarta)
@@ -185,26 +203,26 @@ func BuildAnomalyMessageWithBrand(item anomaly.Item, window anomaly.Window, bran
 	)
 
 	lines := []string{
-		fmt.Sprintf("[%s] Anomali %s · %s", brand, severityLabel, categoryLabel),
-		fmt.Sprintf("Perangkat: %s", item.DeviceName),
-		fmt.Sprintf("Subjek: %s", subjectLine),
+		fmt.Sprintf("%s [%s] Anomali %s · %s", severityIcon, brand, severityLabel, categoryLabel),
+		fmt.Sprintf("🖥️ Perangkat: %s", item.DeviceName),
+		fmt.Sprintf("%s Subjek: %s", subjectIcon, subjectLine),
 	}
 	if id := strings.TrimSpace(item.Identifier); id != "" {
 		switch item.Category {
 		case anomaly.CategoryONU:
-			lines = append(lines, fmt.Sprintf("MAC Address: %s", strings.ToUpper(id)))
+			lines = append(lines, fmt.Sprintf("🔗 MAC Address: %s", strings.ToUpper(id)))
 		case anomaly.CategoryPPPoE:
-			lines = append(lines, fmt.Sprintf("Caller ID: %s", id))
+			lines = append(lines, fmt.Sprintf("🏷️ Caller ID: %s", id))
 		}
 	}
-	lines = append(lines, fmt.Sprintf("Status saat ini: %s", statusLabel))
+	lines = append(lines, fmt.Sprintf("📌 Status saat ini: %s", statusLabel))
 	if item.Category == anomaly.CategoryONU && (item.RxPowerDBm != nil || item.TxPowerDBm != nil) {
-		lines = append(lines, fmt.Sprintf("Redaman: Rx %s | Tx %s", formatDBm(item.RxPowerDBm), formatDBm(item.TxPowerDBm)))
+		lines = append(lines, fmt.Sprintf("📶 Redaman: Rx %s | Tx %s", formatDBm(item.RxPowerDBm), formatDBm(item.TxPowerDBm)))
 	}
 	lines = append(lines,
-		fmt.Sprintf("Indikasi: %s", item.Reason),
-		fmt.Sprintf("Rentang pantau: %s", anomalyWindowLabel(window)),
-		fmt.Sprintf("Waktu: %s", timestamp),
+		fmt.Sprintf("📈 Indikasi: %s", item.Reason),
+		fmt.Sprintf("⏱️ Rentang pantau: %s", anomalyWindowLabel(window)),
+		fmt.Sprintf("🕒 Waktu: %s", timestamp),
 	)
 	return strings.Join(lines, "\n")
 }
