@@ -5,10 +5,12 @@
 	let { points }: { points: TrafficPoint[] } = $props();
 
 	const width = 800;
-	const plotLeft = 62;
-	const plotRight = 14;
-	const plotTop = 14;
-	const plotBottom = 32;
+	// Ruang kiri cukup lebar agar label nilai sumbu-Y (mis. "1000.00 Mbps")
+	// tidak terpotong tepi viewBox SVG.
+	const plotLeft = 104;
+	const plotRight = 22;
+	const plotTop = 16;
+	const plotBottom = 34;
 	const plotWidth = width - plotLeft - plotRight;
 	const plotHeight = 220 - plotTop - plotBottom;
 
@@ -54,10 +56,12 @@
 
 	const timeLabels = $derived.by(() => {
 		if (points.length === 0) return [];
-		const indexes = [...new Set([0, Math.floor((points.length - 1) / 2), points.length - 1])];
+		const lastIndex = points.length - 1;
+		const indexes = [...new Set([0, Math.floor(lastIndex / 2), lastIndex])];
 		return indexes.map((index) => ({
 			x: xAt(index),
-			label: formatClock(points[index].recordedAt)
+			label: formatClock(points[index].recordedAt),
+			anchor: index === 0 ? 'start' : index === lastIndex ? 'end' : 'middle'
 		}));
 	});
 
@@ -104,7 +108,7 @@
 			<path d={line('rxBps')} class="chart-line rx" />
 
 			{#each timeLabels as label (label.x)}
-				<text x={label.x} y="216" class="chart-label" text-anchor="middle">
+				<text x={label.x} y="216" class="chart-label" text-anchor={label.anchor}>
 					{label.label}
 				</text>
 			{/each}
