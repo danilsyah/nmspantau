@@ -314,6 +314,79 @@ p {
 	padding: 32px clamp(16px, 2.8vw, 36px) 64px;
 }
 
+/* ---------- Mobile navigation ---------- */
+
+.mobile-topbar {
+	display: none;
+	position: sticky;
+	top: 0;
+	z-index: 30;
+	align-items: center;
+	gap: 12px;
+	padding: 10px 16px;
+	background: var(--sidebar);
+	color: #fff;
+	box-shadow: 0 10px 24px -22px rgba(2, 6, 23, 0.95);
+}
+
+.menu-toggle {
+	display: grid;
+	place-items: center;
+	flex: 0 0 auto;
+	width: 36px;
+	height: 36px;
+	border: 1px solid rgba(148, 163, 184, 0.24);
+	border-radius: 10px;
+	background: rgba(148, 163, 184, 0.1);
+	color: #fff;
+	cursor: pointer;
+}
+
+.mobile-brand {
+	font-weight: 700;
+	letter-spacing: -0.01em;
+}
+
+.mobile-avatar {
+	display: grid;
+	place-items: center;
+	flex: 0 0 auto;
+	width: 30px;
+	height: 30px;
+	margin-left: auto;
+	border-radius: 50%;
+	background: linear-gradient(135deg, #2563eb, #06b6d4);
+	font-size: 11px;
+	font-weight: 700;
+	color: #fff;
+}
+
+.sidebar-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.sidebar-close {
+	display: none;
+	place-items: center;
+	flex: 0 0 auto;
+	width: 32px;
+	height: 32px;
+	border: 1px solid rgba(148, 163, 184, 0.24);
+	border-radius: 9px;
+	background: transparent;
+	color: #cbd5e1;
+	cursor: pointer;
+}
+
+.sidebar-backdrop {
+	display: none;
+	padding: 0;
+	border: 0;
+}
+
 /* ---------- Page header ---------- */
 
 .page-header {
@@ -1472,52 +1545,61 @@ tbody tr:hover {
 }
 
 @media (max-width: 900px) {
+	.mobile-topbar {
+		display: flex;
+	}
+
 	.app-shell {
-		grid-template-columns: 1fr;
+		display: block;
 	}
 
 	.sidebar {
-		position: static;
-		flex-direction: column;
-		gap: 16px;
-		height: auto;
-		padding: 16px;
+		position: fixed;
+		inset: 0 auto 0 0;
+		z-index: 40;
+		width: min(86vw, 300px);
+		height: 100dvh;
+		overflow-y: auto;
+		visibility: hidden;
+		transform: translateX(-100%);
+		transition:
+			transform 0.2s ease,
+			visibility 0.2s ease;
+		padding: 18px 16px 26px;
+		box-shadow: 18px 0 44px -28px rgba(2, 6, 23, 0.95);
+	}
+
+	.sidebar.open {
+		visibility: visible;
+		transform: translateX(0);
+	}
+
+	.sidebar-close {
+		display: grid;
+	}
+
+	.sidebar-backdrop.visible {
+		display: block;
+		position: fixed;
+		inset: 0;
+		z-index: 35;
+		width: 100%;
+		height: 100%;
+		background: rgba(2, 6, 23, 0.55);
+		cursor: pointer;
 	}
 
 	.nav {
-		flex-direction: row;
-		overflow-x: auto;
+		overflow: visible;
 	}
 
-	.nav-label,
-	.sidebar-footer,
-	.nav-item.disabled {
-		display: none;
-	}
-
-	.nav-group {
-		flex-direction: row;
-		align-items: center;
-		flex-shrink: 0;
-	}
-
-	.nav-submenu {
-		flex-direction: row;
-		margin-left: 0;
-		padding-left: 6px;
-		border-left: 1px solid rgba(148, 163, 184, 0.25);
-	}
-
+	.nav-item,
 	.nav-subitem {
-		white-space: nowrap;
-	}
-
-	.nav-item {
-		white-space: nowrap;
+		white-space: normal;
 	}
 
 	.content {
-		padding: 26px 18px 56px;
+		padding: 20px 16px 48px;
 	}
 }
 
@@ -1558,7 +1640,8 @@ tbody tr:hover {
 
 /* ---------- OLT ONU monitoring ---------- */
 
-.onu-head-actions {
+.onu-head-actions,
+.olt-filter-bar {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
@@ -2475,19 +2558,6 @@ tbody tr:hover {
 	padding-top: 10px;
 }
 
-/* ---------- Login shell spacing ---------- */
-
-@media (max-width: 900px) {
-	.app-shell {
-		grid-template-columns: 1fr;
-	}
-
-	.sidebar {
-		position: static;
-		height: auto;
-	}
-}
-
 /* ---------- RBAC user & role management ---------- */
 
 .rbac-form-card {
@@ -2641,5 +2711,144 @@ tbody tr:hover {
 
 	.rbac-form-card {
 		margin-bottom: 14px;
+	}
+}
+
+/* ---------- Small screens ---------- */
+
+@media (max-width: 720px) {
+	html {
+		-webkit-text-size-adjust: 100%;
+	}
+
+	.page-header {
+		gap: 12px;
+		margin-bottom: 18px;
+	}
+
+	.card-head {
+		padding: 16px 14px;
+	}
+
+	.toolbar,
+	.traffic-filters {
+		padding: 12px 14px;
+	}
+
+	.search {
+		flex: 1 1 100%;
+	}
+
+	.filter-tabs,
+	.range-tabs {
+		max-width: 100%;
+		overflow-x: auto;
+	}
+
+	.traffic-filters label {
+		min-width: 100%;
+	}
+
+	.traffic-summary {
+		padding: 14px 14px 4px;
+	}
+
+	.traffic-metric {
+		padding: 6px 10px;
+	}
+
+	.chart-wrap {
+		padding: 8px 8px 12px;
+	}
+
+	.onu-banner-wrap,
+	.anomaly-legend {
+		padding-right: 14px;
+		padding-left: 14px;
+	}
+
+	.onu-stats {
+		padding: 14px;
+	}
+
+	.settings-subnav {
+		width: 100%;
+	}
+
+	.settings-subnav a {
+		flex: 1 1 auto;
+		padding: 8px 10px;
+		font-size: 12.5px;
+		text-align: center;
+	}
+
+	.olt-filter-bar,
+	.olt-filter-bar .pon-select-label {
+		width: 100%;
+	}
+
+	.olt-filter-bar .pon-select {
+		width: 100%;
+	}
+
+	.table-pagination {
+		padding: 12px 14px;
+	}
+
+	.login-card,
+	.error-card {
+		padding: 24px 20px;
+	}
+}
+
+@media (max-width: 520px) {
+	.stats {
+		gap: 10px;
+	}
+
+	.stat {
+		padding: 14px;
+	}
+
+	.stat-value {
+		font-size: 24px;
+	}
+
+	.stat-label {
+		font-size: 10px;
+	}
+
+	.stat-hint {
+		font-size: 11px;
+	}
+
+	.btn {
+		padding: 9px 12px;
+		font-size: 13px;
+	}
+
+	.row-actions {
+		gap: 10px;
+	}
+
+	.page-btn {
+		padding: 5px 8px;
+		font-size: 12px;
+	}
+
+	.page-btn.page-num {
+		min-width: 30px;
+	}
+
+	.field input,
+	.field select,
+	.field textarea,
+	.traffic-filters select,
+	.traffic-filters input,
+	.search input,
+	.pon-select,
+	.pagination-size select,
+	.alias-form input {
+		font-size: 16px;
 	}
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { afterNavigate } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import favicon from '#lib/assets/favicon.svg';
@@ -43,7 +44,25 @@
 	);
 
 	let settingsOpen = $derived(isSettings);
+	let menuOpen = $state(false);
+
+	afterNavigate(() => {
+		menuOpen = false;
+	});
+
+	$effect(() => {
+		document.body.style.overflow = menuOpen ? 'hidden' : '';
+		return () => {
+			document.body.style.overflow = '';
+		};
+	});
+
+	function handleKeydown(event: KeyboardEvent) {
+		if (event.key === 'Escape' && menuOpen) menuOpen = false;
+	}
 </script>
+
+<svelte:window onkeydown={handleKeydown} />
 
 <svelte:head>
 	<link rel="icon" href={favicon} />
@@ -54,29 +73,85 @@
 		{@render children()}
 	</main>
 {:else}
+	<div class="mobile-topbar">
+		<button
+			type="button"
+			class="menu-toggle"
+			aria-label="Buka menu navigasi"
+			aria-expanded={menuOpen}
+			aria-controls="app-sidebar"
+			onclick={() => (menuOpen = !menuOpen)}
+		>
+			<svg
+				width="20"
+				height="20"
+				viewBox="0 0 24 24"
+				fill="none"
+				stroke="currentColor"
+				stroke-width="2"
+				aria-hidden="true"
+			>
+				<path d="M4 7h16M4 12h16M4 17h16" stroke-linecap="round" />
+			</svg>
+		</button>
+		<span class="mobile-brand">Jaringanku</span>
+		{#if data.user}
+			<span class="mobile-avatar" aria-hidden="true">{initials}</span>
+		{/if}
+	</div>
+
+	<button
+		type="button"
+		class="sidebar-backdrop"
+		class:visible={menuOpen}
+		aria-label="Tutup menu navigasi"
+		tabindex={menuOpen ? 0 : -1}
+		onclick={() => (menuOpen = false)}
+	></button>
+
 	<div class="app-shell">
-		<aside class="sidebar">
-			<a class="brand" href={resolve('/')}>
-				<span class="brand-mark" aria-hidden="true">
+		<aside class="sidebar" class:open={menuOpen} id="app-sidebar">
+			<div class="sidebar-head">
+				<a class="brand" href={resolve('/')} onclick={() => (menuOpen = false)}>
+					<span class="brand-mark" aria-hidden="true">
+						<svg
+							width="20"
+							height="20"
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="2"
+						>
+							<circle cx="12" cy="5" r="2.5" />
+							<circle cx="5" cy="19" r="2.5" />
+							<circle cx="19" cy="19" r="2.5" />
+							<path d="M12 7.5v4.5M12 12l-5.5 5M12 12l5.5 5" stroke-linecap="round" />
+						</svg>
+					</span>
+					<span>
+						<span class="brand-name">Jaringanku</span>
+						<span class="brand-sub">Network Monitor</span>
+					</span>
+				</a>
+				<button
+					type="button"
+					class="sidebar-close"
+					aria-label="Tutup menu navigasi"
+					onclick={() => (menuOpen = false)}
+				>
 					<svg
-						width="20"
-						height="20"
+						width="18"
+						height="18"
 						viewBox="0 0 24 24"
 						fill="none"
 						stroke="currentColor"
 						stroke-width="2"
+						aria-hidden="true"
 					>
-						<circle cx="12" cy="5" r="2.5" />
-						<circle cx="5" cy="19" r="2.5" />
-						<circle cx="19" cy="19" r="2.5" />
-						<path d="M12 7.5v4.5M12 12l-5.5 5M12 12l5.5 5" stroke-linecap="round" />
+						<path d="M6 6l12 12M18 6L6 18" stroke-linecap="round" />
 					</svg>
-				</span>
-				<span>
-					<span class="brand-name">Jaringanku</span>
-					<span class="brand-sub">Network Monitor</span>
-				</span>
-			</a>
+				</button>
+			</div>
 
 			<nav class="nav" aria-label="Navigasi utama">
 				<p class="nav-label">Monitoring</p>
