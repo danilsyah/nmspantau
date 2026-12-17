@@ -1,0 +1,116 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"nmsjaringanku/backend/internal/alert"
+	"nmsjaringanku/backend/internal/collector"
+	"nmsjaringanku/backend/internal/config"
+	"nmsjaringanku/backend/internal/database"
+	"nmsjaringanku/backend/internal/device"
+	"nmsjaringanku/backend/internal/metrics"
+	"nmsjaringanku/backend/internal/oltonu"
+	"nmsjaringanku/backend/internal/ping"
+	"nmsjaringanku/backend/internal/tggateway"
+	"nmsjaringanku/backend/internal/wagateway"
+)
+
+func main() {
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	slog.SetDefault(logger)
+
+	if err := run(logger); err != nil {
+		logger.Error("collector stopped", "error", err)
+		os.Exit(1)
+	}
+}
+
+func run(logger *slog.Logger) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return fmt.Errorf("load config: %w", err)
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	connectCtx, cancelConnect := context.WithTimeout(ctx, 60*time.Second)
+	db, err := database.Connect(connectCtx, cfg.DatabaseDSN, cfg.DBMaxOpenConns, cfg.DBMaxIdleConns)
+	cancelConnect()
+	if err != nil {
+		return fmt.Errorf("connect database: %w", err)
+	}
+	defer db.Close()
+
+	if err := database.Migrate(ctx, db); err != nil {
+		return fmt.Errorf("run migrations: %w", err)
+	}
+	logger.Info("database ready")
+
+	deviceStore := device.NewMySQLStore(db)
+	metricStore := metrics.NewMySQLStore(db)
+	poller := collector.NewDevicePoller(cfg.CollectorTimeout)
+
+	var retention time.Duration
+	if cfg.CollectorRetentionDays > 0 {
+		retention = time.Duration(cfg.CollectorRetentionDays) * 24 * time.Hour
+	}
+
+	worker := collector.NewWorker(deviceStore, metricStore, poller, logger, collector.WorkerOptions{
+		Interval:    cfg.CollectorInterval,
+		Timeout:     cfg.CollectorTimeout,
+		Concurrency: cfg.CollectorConcurrency,
+		Retention:   retention,
+		Interfaces:  metrics.NewMySQLInterfaceStore(db),
+		OLTStore:    oltonu.NewMySQLStore(db),
+		OLTPoller:   oltonu.NewSNMPPoller(cfg.OLTPollTimeout),
+		OLTTimeout:  cfg.OLTPollTimeout,
+	})
+
+	var pingRetention time.Duration
+	if cfg.PingRetentionDays > 0 {
+		pingRetention = time.Duration(cfg.PingRetentionDays) * 24 * time.Hour
+	}
+	pingWorker := ping.NewWorker(deviceStore, ping.NewMySQLStore(db), nil, logger, ping.WorkerOptions{
+		Interval:    cfg.PingInterval,
+		Timeout:     cfg.PingTimeout,
+		Count:       cfg.PingCount,
+		Concurrency: cfg.PingConcurrency,
+		Retention:   pingRetention,
+	})
+	go pingWorker.Run(ctx)
+
+	alertWorker := alert.NewWorker(
+		alert.NewMySQLSource(db),
+		alert.NewMySQLStore(db),
+		alert.NewWANotifier(
+			wagateway.NewMySQLStore(db),
+			cfg.AlertWAURL,
+			cfg.AlertWAToken,
+			cfg.AlertWANumbers,
+			8*time.Second,
+		),
+		logger,
+		alert.WorkerOptions{
+			Interval: cfg.AlertInterval,
+			TelegramNotifier: alert.NewTelegramNotifier(
+				tggateway.NewMySQLStore(db),
+				cfg.AlertTGURL,
+				cfg.AlertTGToken,
+				cfg.AlertTGChatID,
+				8*time.Second,
+			),
+		},
+	)
+	go alertWorker.Run(ctx)
+
+	worker.Run(ctx)
+
+	return nil
+}

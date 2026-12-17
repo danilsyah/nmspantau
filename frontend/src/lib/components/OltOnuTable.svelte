@@ -1,0 +1,517 @@
+<script lang="ts">
+	import { enhance } from '$app/forms';
+	import { resolve } from '$app/paths';
+	import { SvelteSet } from 'svelte/reactivity';
+	import { formatClock, formatDateTime, formatDbm, formatDurationSeconds } from '#lib/format';
+	import {
+		RX_GRADE_THRESHOLDS,
+		rxGrade,
+		rxGradeLabel,
+		statusLabel,
+		type OltOnu,
+		type OltOnuSummary,
+		type RxGrade
+	} from '#lib/types';
+
+	type OnuRow = OltOnu & { deviceName?: string };
+	type SortKey = 'pon' | 'device' | 'name' | 'mac' | 'status' | 'rxPower' | 'grade' | 'uptime';
+	type SortDirection = 'asc' | 'desc';
+
+	let {
+		onus,
+		summary,
+		showDeviceColumn = false,
+		syncAction,
+		aliasAction = '?/updateOnuAlias',
+		notice = null,
+		error = null,
+		title = 'Monitoring ONU OLT',
+		subtitle = 'Pantau status online/offline, MAC address, redaman optik Tx/Rx dan grade-nya, uptime/downtime, serta nama alias.'
+	}: {
+		onus: OnuRow[];
+		summary: OltOnuSummary;
+		showDeviceColumn?: boolean;
+		syncAction?: string;
+		aliasAction?: string;
+		notice?: string | null;
+		error?: string | null;
+		title?: string;
+		subtitle?: string;
+	} = $props();
+
+	let search = $state('');
+	let statusFilter = $state<'all' | 'online' | 'offline'>('all');
+	let ponFilter = $state('all');
+	let gradeFilter = $state('all');
+	let sortKey = $state<SortKey | null>(null);
+	let sortDirection = $state<SortDirection>('asc');
+	let editingOnuId = $state<number | null>(null);
+	let aliasDraft = $state('');
+	let syncing = $state(false);
+	let savingAliasId = $state<number | null>(null);
+
+	const ponPorts = $derived.by(() => {
+		const set = new SvelteSet<string>();
+		for (const item of onus) {
+			if (item.ponPort) {
+				set.add(item.ponPort);
+			}
+		}
+		return [...set].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+	});
+
+	// Grade hanya dihitung untuk ONU online yang memiliki pembacaan daya Rx.
+	function gradeOf(item: OnuRow): RxGrade | null {
+		return item.status === 'online' ? rxGrade(item.rxPowerDbm) : null;
+	}
+
+	const gradeCounts = $derived.by(() => {
+		const counts: Record<RxGrade | 'none', number> = { A: 0, B: 0, C: 0, none: 0 };
+		for (const item of onus) {
+			const grade = gradeOf(item);
+			counts[grade ?? 'none'] += 1;
+		}
+		return counts;
+	});
+
+	const filteredOnus = $derived.by(() => {
+		const term = search.trim().toLowerCase();
+		return onus.filter((item) => {
+			if (statusFilter !== 'all' && item.status !== statusFilter) {
+				return false;
+			}
+			if (ponFilter !== 'all' && item.ponPort !== ponFilter) {
+				return false;
+			}
+			if (gradeFilter !== 'all' && (gradeOf(item) ?? 'none') !== gradeFilter) {
+				return false;
+			}
+			if (!term) {
+				return true;
+			}
+			return (
+				item.alias.toLowerCase().includes(term) ||
+				item.oltName.toLowerCase().includes(term) ||
+				item.displayName.toLowerCase().includes(term) ||
+				item.macAddress.toLowerCase().includes(term) ||
+				item.ponPort.toLowerCase().includes(term) ||
+				(item.deviceName ?? '').toLowerCase().includes(term)
+			);
+		});
+	});
+
+	// Nilai null selalu ditempatkan di akhir, baik urut naik maupun turun.
+	function sortValue(item: OnuRow, key: SortKey): string | number | null {
+		switch (key) {
+			case 'pon':
+				return `${item.ponPort}|${String(item.onuNumber).padStart(10, '0')}`;
+			case 'device':
+				return item.deviceName ?? '';
+			case 'name':
+				return item.displayName;
+			case 'mac':
+				return item.macAddress;
+			case 'status':
+				return { online: 0, offline: 1, unknown: 2 }[item.status];
+			case 'rxPower':
+				return item.rxPowerDbm;
+			case 'grade': {
+				const grade = gradeOf(item);
+				return grade ? { A: 0, B: 1, C: 2 }[grade] : null;
+			}
+			case 'uptime':
+				return item.status === 'online'
+					? item.uptimeSeconds
+					: item.status === 'offline'
+						? item.downtimeSeconds
+						: null;
+		}
+	}
+
+	function compareSortValues(a: string | number, b: string | number): number {
+		if (typeof a === 'number' && typeof b === 'number') {
+			return a - b;
+		}
+		return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' });
+	}
+
+	const sortedOnus = $derived.by(() => {
+		if (!sortKey) {
+			return filteredOnus;
+		}
+		const key = sortKey;
+		const direction = sortDirection === 'asc' ? 1 : -1;
+		return [...filteredOnus].sort((a, b) => {
+			const left = sortValue(a, key);
+			const right = sortValue(b, key);
+			if (left === null || right === null) {
+				if (left === right) return 0;
+				return left === null ? 1 : -1;
+			}
+			return compareSortValues(left, right) * direction;
+		});
+	});
+
+	function toggleSort(key: SortKey) {
+		if (sortKey === key) {
+			sortDirection = sortDirection === 'asc' ? 'desc' : 'asc';
+			return;
+		}
+		sortKey = key;
+		sortDirection = 'asc';
+	}
+
+	function sortAria(key: SortKey): 'ascending' | 'descending' | 'none' {
+		if (sortKey !== key) return 'none';
+		return sortDirection === 'asc' ? 'ascending' : 'descending';
+	}
+
+	function resetFilters() {
+		search = '';
+		statusFilter = 'all';
+		ponFilter = 'all';
+		gradeFilter = 'all';
+	}
+
+	function startEditAlias(item: OnuRow) {
+		editingOnuId = item.id;
+		aliasDraft = item.alias || item.oltName || '';
+	}
+
+	function cancelEditAlias() {
+		editingOnuId = null;
+		aliasDraft = '';
+	}
+
+	function rxSignalClass(rx: number | null): string {
+		if (rx === null) return '';
+		if (rx < RX_GRADE_THRESHOLDS.criticalBelow) return 'signal-bad';
+		if (rx < RX_GRADE_THRESHOLDS.weakBelow) return 'signal-warn';
+		return 'signal-good';
+	}
+</script>
+
+{#snippet sortableHeader(key: SortKey, label: string)}
+	<th scope="col" aria-sort={sortAria(key)}>
+		<button
+			type="button"
+			class="sort-button"
+			onclick={() => toggleSort(key)}
+			aria-label={`Urutkan berdasarkan ${label}`}
+		>
+			<span>{label}</span>
+			<span class="sort-indicator" class:active={sortKey === key} aria-hidden="true">
+				{sortKey !== key ? '↕' : sortDirection === 'asc' ? '↑' : '↓'}
+			</span>
+		</button>
+	</th>
+{/snippet}
+
+<section class="card onu-section">
+	<div class="card-head">
+		<div>
+			<h2 class="card-title">{title}</h2>
+			<p class="card-subtitle">{subtitle}</p>
+		</div>
+		<div class="onu-head-actions">
+			<span class="chip">{filteredOnus.length} dari {onus.length} ONU</span>
+			{#if syncAction}
+				<form
+					method="POST"
+					action={syncAction}
+					use:enhance={() => {
+						syncing = true;
+						return async ({ update }) => {
+							await update();
+							syncing = false;
+						};
+					}}
+				>
+					<button class="btn primary small" type="submit" disabled={syncing}>
+						{syncing ? 'Menyinkronkan…' : 'Sinkronkan ONU'}
+					</button>
+				</form>
+			{/if}
+		</div>
+	</div>
+
+	{#if notice}
+		<div class="onu-banner-wrap">
+			<div class="banner success" role="status">{notice}</div>
+		</div>
+	{/if}
+
+	{#if error}
+		<div class="onu-banner-wrap">
+			<div class="banner danger" role="alert">{error}</div>
+		</div>
+	{/if}
+
+	<div class="onu-stats">
+		<div class="onu-stat">
+			<span>Total ONU</span>
+			<strong>{summary.total}</strong>
+		</div>
+		<div class="onu-stat online">
+			<span>Online</span>
+			<strong>{summary.online}</strong>
+		</div>
+		<div class="onu-stat offline">
+			<span>Offline</span>
+			<strong>{summary.offline}</strong>
+		</div>
+		<div class="onu-stat warn">
+			<span>Redaman lemah (&lt; -27 dBm)</span>
+			<strong>{summary.weakSignal}</strong>
+		</div>
+	</div>
+
+	<div class="toolbar">
+		<label class="search">
+			<svg
+				width="16"
+				height="16"
+				viewBox="0 0 24 24"
+				fill="none"
+				stroke="currentColor"
+				stroke-width="2"
+			>
+				<circle cx="11" cy="11" r="7" />
+				<path d="M20 20l-3.2-3.2" stroke-linecap="round" />
+			</svg>
+			<input
+				type="search"
+				placeholder="Cari alias, nama OLT, MAC address, atau PON…"
+				aria-label="Cari ONU"
+				bind:value={search}
+			/>
+		</label>
+
+		{#if ponPorts.length > 0}
+			<select class="pon-select" aria-label="Filter PON port" bind:value={ponFilter}>
+				<option value="all">Semua PON</option>
+				{#each ponPorts as port (port)}
+					<option value={port}>PON {port}</option>
+				{/each}
+			</select>
+		{/if}
+
+		<select class="pon-select" aria-label="Filter grade redaman Rx" bind:value={gradeFilter}>
+			<option value="all">Semua grade</option>
+			<option value="A">A · Baik ({gradeCounts.A})</option>
+			<option value="B">B · Lemah ({gradeCounts.B})</option>
+			<option value="C">C · Kritis ({gradeCounts.C})</option>
+			<option value="none">Tanpa data ({gradeCounts.none})</option>
+		</select>
+
+		<div class="filter-tabs" role="group" aria-label="Filter status ONU">
+			<button
+				type="button"
+				class:active={statusFilter === 'all'}
+				onclick={() => (statusFilter = 'all')}
+			>
+				Semua ({summary.total})
+			</button>
+			<button
+				type="button"
+				class:active={statusFilter === 'online'}
+				onclick={() => (statusFilter = 'online')}
+			>
+				Online ({summary.online})
+			</button>
+			<button
+				type="button"
+				class:active={statusFilter === 'offline'}
+				onclick={() => (statusFilter = 'offline')}
+			>
+				Offline ({summary.offline})
+			</button>
+		</div>
+	</div>
+
+	{#if onus.length === 0}
+		<div class="empty">
+			<h3>Belum ada data ONU</h3>
+			<p>
+				Collector akan mengambil daftar ONU secara otomatis, atau klik tombol
+				<strong>Sinkronkan ONU</strong> untuk menarik data langsung dari OLT.
+			</p>
+		</div>
+	{:else if filteredOnus.length === 0}
+		<div class="empty">
+			<h3>Tidak ada ONU yang cocok</h3>
+			<p>Coba ubah filter status, PON port, grade redaman Rx, atau kata kunci pencarian.</p>
+			<button class="btn ghost small" type="button" onclick={resetFilters}> Reset filter </button>
+		</div>
+	{:else}
+		<div class="table-wrap">
+			<table class="onu-table">
+				<thead>
+					<tr>
+						{@render sortableHeader('pon', 'PON / ONU')}
+						{#if showDeviceColumn}
+							{@render sortableHeader('device', 'OLT')}
+						{/if}
+						{@render sortableHeader('name', 'Nama / Alias')}
+						{@render sortableHeader('mac', 'MAC Address')}
+						{@render sortableHeader('status', 'Status')}
+						{@render sortableHeader('rxPower', 'Redaman Tx / Rx')}
+						{@render sortableHeader('grade', 'Grade Rx')}
+						{@render sortableHeader('uptime', 'Uptime / Downtime')}
+					</tr>
+				</thead>
+				<tbody>
+					{#each sortedOnus as item (item.id)}
+						{@const grade = gradeOf(item)}
+						{@const startedAt =
+							item.status === 'online'
+								? (item.statusChangedAt ?? item.lastOnlineAt)
+								: item.status === 'offline'
+									? (item.statusChangedAt ?? item.lastOfflineAt)
+									: null}
+						<tr>
+							<td class="mono">
+								<span class="chip">PON {item.ponPort || '-'} · #{item.onuNumber}</span>
+								{#if item.distanceM}
+									<div class="onu-sub">{item.distanceM} m</div>
+								{/if}
+							</td>
+							{#if showDeviceColumn}
+								<td>
+									<a
+										class="device-name"
+										href={resolve('/devices/[id]', { id: String(item.deviceId) })}
+									>
+										{item.deviceName ?? `OLT #${item.deviceId}`}
+									</a>
+								</td>
+							{/if}
+							<td>
+								{#if editingOnuId === item.id}
+									<form
+										class="alias-form"
+										method="POST"
+										action={aliasAction}
+										use:enhance={() => {
+											savingAliasId = item.id;
+											return async ({ update, result }) => {
+												await update();
+												savingAliasId = null;
+												if (result.type === 'success') {
+													editingOnuId = null;
+												}
+											};
+										}}
+									>
+										<input type="hidden" name="deviceId" value={item.deviceId} />
+										<input type="hidden" name="onuId" value={item.id} />
+										<input
+											type="text"
+											name="alias"
+											bind:value={aliasDraft}
+											maxlength="190"
+											placeholder="Nama pelanggan / lokasi…"
+											aria-label="Nama alias ONU"
+										/>
+										<button
+											class="btn primary small"
+											type="submit"
+											disabled={savingAliasId === item.id}
+										>
+											{savingAliasId === item.id ? 'Menyimpan…' : 'Simpan'}
+										</button>
+										<button class="btn ghost small" type="button" onclick={cancelEditAlias}>
+											Batal
+										</button>
+									</form>
+								{:else}
+									<div class="onu-name-cell">
+										<div>
+											<strong class="onu-display-name">{item.displayName}</strong>
+											{#if item.alias && item.oltName && item.alias !== item.oltName}
+												<div class="onu-sub">OLT: {item.oltName}</div>
+											{:else if !item.alias}
+												<div class="onu-sub">Belum ada alias</div>
+											{/if}
+										</div>
+										<button
+											class="link small-link"
+											type="button"
+											onclick={() => startEditAlias(item)}
+										>
+											{item.alias ? 'Ubah alias' : 'Beri alias'}
+										</button>
+									</div>
+								{/if}
+							</td>
+							<td class="mono">{item.macAddress || '—'}</td>
+							<td>
+								<span class={`status ${item.status}`}>{statusLabel(item.status)}</span>
+							</td>
+							<td class="mono">
+								{#if item.status === 'online'}
+									<div class="onu-power">
+										<span>Tx: {formatDbm(item.txPowerDbm)}</span>
+										<span class={rxSignalClass(item.rxPowerDbm)}>
+											Rx: {formatDbm(item.rxPowerDbm)}
+										</span>
+									</div>
+								{:else}
+									<span class="onu-sub">—</span>
+								{/if}
+							</td>
+							<td>
+								{#if grade}
+									<span class={`rx-grade grade-${grade.toLowerCase()}`}>
+										<strong>{grade}</strong> · {rxGradeLabel(grade)}
+									</span>
+								{:else}
+									<span class="onu-sub">—</span>
+								{/if}
+							</td>
+							<td class="mono">
+								{#if item.status === 'online'}
+									<div class="onu-duration">
+										<span class="duration-up">Up: {formatDurationSeconds(item.uptimeSeconds)}</span>
+										{#if startedAt}
+											<span class="onu-sub" title={formatDateTime(startedAt)}>
+												Mulai up: {formatClock(startedAt)}
+											</span>
+										{/if}
+										{#if item.lastDowntimeSeconds !== null}
+											<span class="onu-sub">
+												Down terakhir: {formatDurationSeconds(item.lastDowntimeSeconds)}
+											</span>
+										{:else if item.lastOfflineAt}
+											<span class="onu-sub" title={formatDateTime(item.lastOfflineAt)}>
+												Offline terakhir: {formatClock(item.lastOfflineAt)}
+											</span>
+										{/if}
+									</div>
+								{:else if item.status === 'offline'}
+									<div class="onu-duration">
+										<span class="duration-down">
+											Down: {formatDurationSeconds(item.downtimeSeconds)}
+										</span>
+										{#if startedAt}
+											<span class="onu-sub" title={formatDateTime(startedAt)}>
+												Mulai down: {formatClock(startedAt)}
+											</span>
+										{/if}
+										{#if item.lastOnlineAt}
+											<span class="onu-sub" title={formatDateTime(item.lastOnlineAt)}>
+												Online terakhir: {formatClock(item.lastOnlineAt)}
+											</span>
+										{/if}
+									</div>
+								{:else}
+									<span class="onu-sub">—</span>
+								{/if}
+							</td>
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+		</div>
+	{/if}
+</section>

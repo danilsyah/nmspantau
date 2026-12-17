@@ -1,0 +1,244 @@
+package alert
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"testing"
+	"time"
+
+	"nmsjaringanku/backend/internal/metrics"
+)
+
+type fakeSource struct {
+	onus       []ONUState
+	interfaces []metrics.InterfaceState
+}
+
+func (f *fakeSource) CurrentONUs(context.Context) ([]ONUState, error) {
+	return f.onus, nil
+}
+
+func (f *fakeSource) CurrentInterfaces(context.Context) ([]metrics.InterfaceState, error) {
+	return f.interfaces, nil
+}
+
+type delivery struct {
+	id      int64
+	sent    bool
+	message string
+}
+
+type fakeStore struct {
+	events       []Event
+	deliveries   []delivery
+	tgDeliveries []delivery
+	nextID       int64
+}
+
+func (f *fakeStore) Record(_ context.Context, event Event) (int64, error) {
+	f.nextID++
+	f.events = append(f.events, event)
+	return f.nextID, nil
+}
+
+func (f *fakeStore) MarkDelivery(_ context.Context, id int64, sent bool, errMessage string, _ time.Time) error {
+	f.deliveries = append(f.deliveries, delivery{id: id, sent: sent, message: errMessage})
+	return nil
+}
+
+func (f *fakeStore) MarkTelegramDelivery(_ context.Context, id int64, sent bool, errMessage string, _ time.Time) error {
+	f.tgDeliveries = append(f.tgDeliveries, delivery{id: id, sent: sent, message: errMessage})
+	return nil
+}
+
+func (f *fakeStore) List(context.Context, Filter) ([]Event, error) {
+	return f.events, nil
+}
+
+type fakeNotifier struct {
+	events []Event
+	err    error
+}
+
+func (f *fakeNotifier) Send(_ context.Context, event Event) error {
+	f.events = append(f.events, event)
+	return f.err
+}
+
+func newTestWorker(source Source, store Store, notifier Notifier) *Worker {
+	return NewWorker(source, store, notifier, slog.New(slog.NewTextHandler(io.Discard, nil)), WorkerOptions{})
+}
+
+func TestWorkerOnlyEmitsOnlineOfflineTransitions(t *testing.T) {
+	source := &fakeSource{
+		onus: []ONUState{
+			{DeviceID: 1, DeviceName: "OLT-A", Key: "onu-1", Name: "Rumah Budi", Status: "online"},
+		},
+		interfaces: []metrics.InterfaceState{
+			{DeviceID: 2, DeviceName: "RB-Core", Name: "ether1", Status: "up"},
+		},
+	}
+	store := &fakeStore{}
+	notifier := &fakeNotifier{}
+	worker := newTestWorker(source, store, notifier)
+	ctx := context.Background()
+
+	// The first snapshot is cached so a restart never replays old transitions.
+	worker.RunOnce(ctx)
+	if len(store.events) != 0 || len(notifier.events) != 0 {
+		t.Fatalf("expected no alerts on first snapshot, got store=%d notifier=%d", len(store.events), len(notifier.events))
+	}
+
+	source.onus[0].Status = "offline"
+	source.interfaces[0].Status = "down"
+	worker.RunOnce(ctx)
+
+	if len(store.events) != 2 {
+		t.Fatalf("expected 2 recorded alerts, got %d", len(store.events))
+	}
+	if len(notifier.events) != 2 {
+		t.Fatalf("expected 2 notified alerts, got %d", len(notifier.events))
+	}
+	if len(store.deliveries) != 2 || !store.deliveries[0].sent || !store.deliveries[1].sent {
+		t.Fatalf("expected both alerts marked as sent, got %+v", store.deliveries)
+	}
+
+	bySource := make(map[SourceType]Event)
+	for _, event := range store.events {
+		bySource[event.Source] = event
+		if event.Message == "" {
+			t.Fatalf("expected rendered message for %+v", event)
+		}
+	}
+	if event := bySource[SourceONU]; event.Status != StatusOffline || event.SubjectName != "Rumah Budi" {
+		t.Fatalf("unexpected ONU alert: %+v", event)
+	}
+	if event := bySource[SourceInterface]; event.Status != StatusOffline || event.SubjectName != "ether1" {
+		t.Fatalf("unexpected interface alert: %+v", event)
+	}
+
+	// No state change, no duplicate alert.
+	worker.RunOnce(ctx)
+	if len(store.events) != 2 {
+		t.Fatalf("expected no duplicate alerts, got %d", len(store.events))
+	}
+
+	source.onus[0].Status = "online"
+	source.interfaces[0].Status = "up"
+	worker.RunOnce(ctx)
+	if len(store.events) != 4 {
+		t.Fatalf("expected 2 recovery alerts, got %d total", len(store.events))
+	}
+	for _, event := range store.events[2:] {
+		if event.Status != StatusOnline {
+			t.Fatalf("expected online recovery alert, got %+v", event)
+		}
+	}
+}
+
+func TestWorkerRecordsFailedDelivery(t *testing.T) {
+	source := &fakeSource{
+		interfaces: []metrics.InterfaceState{
+			{DeviceID: 1, DeviceName: "RB-Core", Name: "ether1", Status: "up"},
+		},
+	}
+	store := &fakeStore{}
+	notifier := &fakeNotifier{err: errors.New("gateway down")}
+	worker := newTestWorker(source, store, notifier)
+	ctx := context.Background()
+
+	worker.RunOnce(ctx)
+	source.interfaces[0].Status = "down"
+	worker.RunOnce(ctx)
+
+	if len(store.events) != 1 {
+		t.Fatalf("expected 1 recorded alert, got %d", len(store.events))
+	}
+	if len(store.deliveries) != 1 {
+		t.Fatalf("expected 1 delivery result, got %d", len(store.deliveries))
+	}
+	if store.deliveries[0].sent || store.deliveries[0].message != "gateway down" {
+		t.Fatalf("unexpected delivery result: %+v", store.deliveries[0])
+	}
+}
+
+func TestWorkerSkipsDeliveryWhenNotifierDisabled(t *testing.T) {
+	source := &fakeSource{
+		interfaces: []metrics.InterfaceState{
+			{DeviceID: 1, DeviceName: "RB-Core", Name: "ether1", Status: "up"},
+		},
+	}
+	store := &fakeStore{}
+	worker := newTestWorker(source, store, NoopNotifier{})
+	ctx := context.Background()
+
+	worker.RunOnce(ctx)
+	source.interfaces[0].Status = "down"
+	worker.RunOnce(ctx)
+
+	if len(store.deliveries) != 1 {
+		t.Fatalf("expected 1 delivery result, got %d", len(store.deliveries))
+	}
+	if store.deliveries[0].sent {
+		t.Fatalf("expected unsent alert when gateway is disabled")
+	}
+}
+
+func TestWorkerKeepsLastKnownStatusThroughUnknown(t *testing.T) {
+	source := &fakeSource{
+		onus: []ONUState{
+			{DeviceID: 1, DeviceName: "OLT-A", Key: "onu-1", Name: "Rumah Budi", Status: "online"},
+		},
+	}
+	store := &fakeStore{}
+	worker := newTestWorker(source, store, &fakeNotifier{})
+	ctx := context.Background()
+
+	worker.RunOnce(ctx)
+	source.onus[0].Status = "unknown"
+	worker.RunOnce(ctx)
+	source.onus[0].Status = "offline"
+	worker.RunOnce(ctx)
+
+	if len(store.events) != 1 {
+		t.Fatalf("expected one offline alert after unknown, got %+v", store.events)
+	}
+	if store.events[0].Status != StatusOffline {
+		t.Fatalf("expected offline alert, got %+v", store.events[0])
+	}
+}
+
+func TestWorkerDeliversToTelegramIndependentlyOfWhatsApp(t *testing.T) {
+	source := &fakeSource{
+		onus: []ONUState{
+			{DeviceID: 1, DeviceName: "OLT-A", Key: "onu-1", Name: "Rumah Budi", Status: "online"},
+		},
+	}
+	store := &fakeStore{}
+	waNotifier := &fakeNotifier{err: ErrNotConfigured}
+	tgNotifier := &fakeNotifier{}
+	worker := NewWorker(
+		source,
+		store,
+		waNotifier,
+		slog.New(slog.NewTextHandler(io.Discard, nil)),
+		WorkerOptions{TelegramNotifier: tgNotifier},
+	)
+	ctx := context.Background()
+
+	worker.RunOnce(ctx)
+	source.onus[0].Status = "offline"
+	worker.RunOnce(ctx)
+
+	if len(store.deliveries) != 1 || store.deliveries[0].sent {
+		t.Fatalf("expected WA skipped, got %+v", store.deliveries)
+	}
+	if len(store.tgDeliveries) != 1 || !store.tgDeliveries[0].sent {
+		t.Fatalf("expected Telegram delivered, got %+v", store.tgDeliveries)
+	}
+	if len(tgNotifier.events) != 1 {
+		t.Fatalf("expected 1 Telegram event, got %d", len(tgNotifier.events))
+	}
+}

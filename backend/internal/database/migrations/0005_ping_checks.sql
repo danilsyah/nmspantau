@@ -1,0 +1,21 @@
+CREATE TABLE IF NOT EXISTS ping_checks (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    device_id BIGINT UNSIGNED NOT NULL,
+    target_key VARCHAR(64) NOT NULL,
+    target_name VARCHAR(120) NOT NULL,
+    target_host VARCHAR(255) NOT NULL,
+    recorded_at DATETIME(3) NOT NULL,
+    sent SMALLINT UNSIGNED NOT NULL,
+    received SMALLINT UNSIGNED NOT NULL,
+    reachable TINYINT(1) NOT NULL DEFAULT 0,
+    packet_loss DECIMAL(5, 2) NOT NULL DEFAULT 100.00,
+    avg_latency_ms DECIMAL(10, 2) NULL,
+    max_latency_ms DECIMAL(10, 2) NULL,
+    message VARCHAR(500) NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_ping_checks_device_time (device_id, recorded_at),
+    KEY idx_ping_checks_target_time (target_key, recorded_at),
+    KEY idx_ping_checks_time (recorded_at),
+    CONSTRAINT fk_ping_checks_device FOREIGN KEY (device_id) REFERENCES rtrwnet_devices (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

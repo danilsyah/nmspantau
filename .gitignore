@@ -1,0 +1,17 @@
+# Environment
+.env
+.env.*
+!.env.example
+
+# macOS / Windows metadata
+.DS_Store
+*:Zone.Identifier
+
+# Frontend
+frontend/node_modules/
+frontend/.svelte-kit/
+frontend/build/
+
+# Backend
+backend/bin/
+backend/api

@@ -1,0 +1,331 @@
+package collector
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"slices"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/gosnmp/gosnmp"
+
+	"nmsjaringanku/backend/internal/device"
+	"nmsjaringanku/backend/internal/metrics"
+)
+
+func TestParseCPUUsage(t *testing.T) {
+	pdus := []gosnmp.SnmpPDU{
+		{Name: oidHRProcessorLoad + ".1", Value: 20},
+		{Name: oidHRProcessorLoad + ".2", Value: uint32(40)},
+		{Name: oidHRProcessorLoad + ".3", Value: 255}, // invalid > 100 ignored
+	}
+
+	got := parseCPUUsage(pdus)
+	if got == nil {
+		t.Fatal("expected cpu usage, got nil")
+	}
+	if *got != 30 {
+		t.Fatalf("expected 30%%, got %.2f", *got)
+	}
+}
+
+func TestParseMemoryUsage(t *testing.T) {
+	types := []gosnmp.SnmpPDU{
+		{Name: oidHRStorageType + ".1", Value: "." + oidHRStorageRAM},
+		{Name: oidHRStorageType + ".2", Value: "1.3.6.1.2.1.25.2.1.4"}, // disk, not RAM
+	}
+	units := []gosnmp.SnmpPDU{
+		{Name: oidHRStorageAllocUnit + ".1", Value: uint32(1024)},
+		{Name: oidHRStorageAllocUnit + ".2", Value: uint32(4096)},
+	}
+	sizes := []gosnmp.SnmpPDU{
+		{Name: oidHRStorageSize + ".1", Value: uint32(1000)},
+		{Name: oidHRStorageSize + ".2", Value: uint32(10000)},
+	}
+	used := []gosnmp.SnmpPDU{
+		{Name: oidHRStorageUsed + ".1", Value: uint32(250)},
+		{Name: oidHRStorageUsed + ".2", Value: uint32(9000)},
+	}
+
+	got := parseMemoryUsage(types, units, sizes, used)
+	if got == nil {
+		t.Fatal("expected memory usage, got nil")
+	}
+	if *got != 25 {
+		t.Fatalf("expected 25%%, got %.2f", *got)
+	}
+}
+
+func TestSumInterfaceOctetsSkipsLoopback(t *testing.T) {
+	ifTypes := []gosnmp.SnmpPDU{
+		{Name: oidIFType + ".1", Value: 24}, // loopback
+		{Name: oidIFType + ".2", Value: 6},  // ethernetCsmacd
+		{Name: oidIFType + ".3", Value: 6},
+	}
+	inPDUs := []gosnmp.SnmpPDU{
+		{Name: oidIFHCInOctets + ".1", Value: uint64(9999)},
+		{Name: oidIFHCInOctets + ".2", Value: uint64(1000)},
+		{Name: oidIFHCInOctets + ".3", Value: uint64(2500)},
+	}
+	outPDUs := []gosnmp.SnmpPDU{
+		{Name: oidIFHCOutOctets + ".1", Value: uint64(8888)},
+		{Name: oidIFHCOutOctets + ".2", Value: uint64(500)},
+		{Name: oidIFHCOutOctets + ".3", Value: uint64(1500)},
+	}
+
+	inSum, outSum := sumInterfaceOctets(ifTypes, inPDUs, outPDUs)
+	if inSum == nil || *inSum != 3500 {
+		t.Fatalf("expected inSum=3500, got %v", inSum)
+	}
+	if outSum == nil || *outSum != 2000 {
+		t.Fatalf("expected outSum=2000, got %v", outSum)
+	}
+}
+
+func TestCollectMikrotikInterfacesIncludesVirtual(t *testing.T) {
+	rows := []map[string]string{
+		{"name": "lo", "type": "loopback", "rx-byte": "999", "tx-byte": "999"},
+		{"name": "ether1", "type": "ether", "rx-byte": "100", "tx-byte": "50"},
+		{"name": "bridge-lan", "type": "bridge", "rx-byte": "300", "tx-byte": "200"},
+		{"name": "vlan10", "type": "vlan", "rx-byte": "40", "tx-byte": "20"},
+		{"name": "wg1", "type": "wireguard", "rx-byte": "5", "tx-byte": "7"},
+	}
+
+	got := collectMikrotikInterfaces(rows)
+	if len(got) != 4 {
+		t.Fatalf("expected ether, bridge, vlan, and wireguard, got %d: %+v", len(got), got)
+	}
+	names := make([]string, 0, len(got))
+	for _, item := range got {
+		names = append(names, item.Name)
+	}
+	for _, expected := range []string{"ether1", "bridge-lan", "vlan10", "wg1"} {
+		if !slices.Contains(names, expected) {
+			t.Fatalf("expected interface %q in %v", expected, names)
+		}
+	}
+}
+
+func TestSumMikrotikInterfaceBytesPrefersPhysical(t *testing.T) {
+	rows := []map[string]string{
+		{"name": "lo", "type": "loopback", "rx-byte": "999", "tx-byte": "999"},
+		{"name": "bridge1", "type": "bridge", "rx-byte": "5000", "tx-byte": "5000"},
+		{"name": "ether1", "type": "ether", "rx-byte": "1200", "tx-byte": "800"},
+		{"name": "sfp1", "type": "sfp-sfpplus", "rx-byte": "300", "tx-byte": "200"},
+	}
+
+	inSum, outSum := sumMikrotikInterfaceBytes(rows)
+	if inSum == nil || *inSum != 1500 {
+		t.Fatalf("expected physical rx=1500, got %v", inSum)
+	}
+	if outSum == nil || *outSum != 1000 {
+		t.Fatalf("expected physical tx=1000, got %v", outSum)
+	}
+}
+
+type fakeDeviceStore struct {
+	mu      sync.Mutex
+	devices []device.Device
+	seen    []int64
+	offline []int64
+}
+
+func (f *fakeDeviceStore) List(context.Context, device.Filter) ([]device.Device, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]device.Device, len(f.devices))
+	copy(out, f.devices)
+	return out, nil
+}
+func (f *fakeDeviceStore) Get(context.Context, int64) (device.Device, error) {
+	return device.Device{}, device.ErrNotFound
+}
+func (f *fakeDeviceStore) Create(context.Context, device.Input) (device.Device, error) {
+	return device.Device{}, nil
+}
+func (f *fakeDeviceStore) Update(context.Context, int64, device.Input) (device.Device, error) {
+	return device.Device{}, nil
+}
+func (f *fakeDeviceStore) Delete(context.Context, int64) error { return nil }
+func (f *fakeDeviceStore) MarkSeen(_ context.Context, id int64, _ time.Time) error {
+	f.mu.Lock()
+	f.seen = append(f.seen, id)
+	f.mu.Unlock()
+	return nil
+}
+func (f *fakeDeviceStore) MarkOffline(_ context.Context, id int64) error {
+	f.mu.Lock()
+	f.offline = append(f.offline, id)
+	f.mu.Unlock()
+	return nil
+}
+
+type fakeMetricStore struct {
+	mu      sync.Mutex
+	records []metrics.RecordInput
+	latest  map[int64]*metrics.Metric
+}
+
+func (f *fakeMetricStore) Record(_ context.Context, input metrics.RecordInput) (metrics.Metric, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.records = append(f.records, input)
+	m := metrics.Metric{
+		ID:          int64(len(f.records)),
+		DeviceID:    input.DeviceID,
+		RecordedAt:  input.RecordedAt,
+		Reachable:   input.Reachable,
+		LatencyMS:   input.LatencyMS,
+		CPUUsage:    input.CPUUsage,
+		MemUsage:    input.MemUsage,
+		IfInOctets:  input.IfInOctets,
+		IfOutOctets: input.IfOutOctets,
+		RxBps:       input.RxBps,
+		TxBps:       input.TxBps,
+		PacketLoss:  input.PacketLoss,
+	}
+	if f.latest == nil {
+		f.latest = make(map[int64]*metrics.Metric)
+	}
+	f.latest[input.DeviceID] = &m
+	return m, nil
+}
+func (f *fakeMetricStore) LatestByDevice(_ context.Context, id int64) (*metrics.Metric, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.latest[id], nil
+}
+func (f *fakeMetricStore) LatestAll(context.Context) ([]metrics.Metric, error) { return nil, nil }
+func (f *fakeMetricStore) History(context.Context, int64, metrics.HistoryFilter) ([]metrics.Metric, error) {
+	return nil, nil
+}
+func (f *fakeMetricStore) Traffic(context.Context, metrics.HistoryFilter) ([]metrics.TrafficPoint, error) {
+	return nil, nil
+}
+func (f *fakeMetricStore) PruneBefore(context.Context, time.Time) (int64, error) { return 0, nil }
+
+type fakeInterfaceStore struct {
+	mu      sync.Mutex
+	batches [][]metrics.InterfaceRecordInput
+}
+
+func (f *fakeInterfaceStore) RecordBatch(_ context.Context, inputs []metrics.InterfaceRecordInput) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.batches = append(f.batches, inputs)
+	return nil
+}
+func (f *fakeInterfaceStore) List(context.Context, int64) ([]metrics.InterfaceInfo, error) {
+	return nil, nil
+}
+func (f *fakeInterfaceStore) Traffic(context.Context, int64, string, metrics.HistoryFilter) ([]metrics.TrafficPoint, error) {
+	return nil, nil
+}
+func (f *fakeInterfaceStore) LatestStatuses(context.Context) ([]metrics.InterfaceState, error) {
+	return nil, nil
+}
+func (f *fakeInterfaceStore) PruneBefore(context.Context, time.Time) (int64, error) {
+	return 0, nil
+}
+
+type fakePoller struct {
+	fn func(device.Device) Sample
+}
+
+func (p *fakePoller) Poll(_ context.Context, dev device.Device) Sample {
+	return p.fn(dev)
+}
+
+func TestWorkerComputesThroughputAndUpdatesStatus(t *testing.T) {
+	t0 := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	t1 := t0.Add(10 * time.Second)
+
+	devStore := &fakeDeviceStore{
+		devices: []device.Device{
+			{ID: 1, Name: "OLT-1"},
+			{ID: 2, Name: "RB-2"},
+		},
+	}
+	metricStore := &fakeMetricStore{}
+	interfaceStore := &fakeInterfaceStore{}
+
+	callCount := 0
+	poller := &fakePoller{
+		fn: func(dev device.Device) Sample {
+			if dev.ID == 2 {
+				return Sample{
+					RecordedAt: t1,
+					Reachable:  false,
+					PacketLoss: floatPtr(100),
+					Message:    "timeout",
+				}
+			}
+			callCount++
+			if callCount == 1 {
+				return Sample{
+					RecordedAt:  t0,
+					Reachable:   true,
+					LatencyMS:   int64Ptr(5),
+					CPUUsage:    floatPtr(22),
+					IfInOctets:  uint64Ptr(1_000_000),
+					IfOutOctets: uint64Ptr(500_000),
+					Interfaces: []InterfaceSample{
+						{Name: "ether1", InOctets: uint64Ptr(1_000_000), OutOctets: uint64Ptr(500_000)},
+					},
+					PacketLoss: floatPtr(0),
+				}
+			}
+			return Sample{
+				RecordedAt:  t1,
+				Reachable:   true,
+				LatencyMS:   int64Ptr(6),
+				CPUUsage:    floatPtr(24),
+				IfInOctets:  uint64Ptr(1_125_000), // +125,000 B / 10s = 100,000 bps
+				IfOutOctets: uint64Ptr(562_500),   // +62,500 B / 10s = 50,000 bps
+				Interfaces: []InterfaceSample{
+					{Name: "ether1", InOctets: uint64Ptr(1_125_000), OutOctets: uint64Ptr(562_500)},
+				},
+				PacketLoss: floatPtr(0),
+			}
+		},
+	}
+
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	worker := NewWorker(devStore, metricStore, poller, logger, WorkerOptions{
+		Interval:    30 * time.Second,
+		Timeout:     2 * time.Second,
+		Concurrency: 2,
+		Interfaces:  interfaceStore,
+	})
+
+	worker.RunOnce(context.Background())
+	worker.RunOnce(context.Background())
+
+	if len(metricStore.records) != 4 {
+		t.Fatalf("expected 4 recorded metrics, got %d", len(metricStore.records))
+	}
+
+	latestDev1 := metricStore.latest[1]
+	if latestDev1 == nil || latestDev1.RxBps == nil || *latestDev1.RxBps != 100_000 {
+		t.Fatalf("expected device 1 rxBps=100000, got %+v", latestDev1)
+	}
+	if latestDev1.TxBps == nil || *latestDev1.TxBps != 50_000 {
+		t.Fatalf("expected device 1 txBps=50000, got %+v", latestDev1)
+	}
+	if len(devStore.seen) != 2 {
+		t.Fatalf("expected device 1 marked seen twice, got %v", devStore.seen)
+	}
+	if len(devStore.offline) != 2 {
+		t.Fatalf("expected device 2 marked offline twice, got %v", devStore.offline)
+	}
+
+	if len(interfaceStore.batches) != 2 {
+		t.Fatalf("expected 2 interface batches, got %d", len(interfaceStore.batches))
+	}
+	latestInterface := interfaceStore.batches[1][0]
+	if latestInterface.Name != "ether1" || latestInterface.RxBps == nil || *latestInterface.RxBps != 100_000 {
+		t.Fatalf("unexpected interface sample: %+v", latestInterface)
+	}
+}

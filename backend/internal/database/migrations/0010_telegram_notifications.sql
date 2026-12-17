@@ -1,0 +1,19 @@
+ALTER TABLE whatsapp_settings
+    ADD COLUMN enabled TINYINT(1) NOT NULL DEFAULT 1 AFTER id;
+
+CREATE TABLE IF NOT EXISTS telegram_settings (
+    id TINYINT UNSIGNED NOT NULL DEFAULT 1,
+    enabled TINYINT(1) NOT NULL DEFAULT 1,
+    bot_token VARCHAR(255) NOT NULL DEFAULT '',
+    chat_id VARCHAR(190) NOT NULL DEFAULT '',
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT INTO telegram_settings (id) VALUES (1)
+ON DUPLICATE KEY UPDATE id = id;
+
+ALTER TABLE alerts_log
+    ADD COLUMN sent_to_telegram TINYINT(1) NOT NULL DEFAULT 0 AFTER sent_to_wa,
+    ADD COLUMN telegram_sent_at DATETIME NULL AFTER sent_at,
+    ADD COLUMN telegram_error_message TEXT NULL AFTER error_message;

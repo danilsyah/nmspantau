@@ -1,0 +1,361 @@
+package collector
+
+import (
+	"context"
+	"crypto/tls"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"math"
+	"net"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/go-routeros/routeros/v3"
+
+	"nmsjaringanku/backend/internal/device"
+)
+
+const maxMikrotikResponseBytes = 2 << 20
+
+type MikrotikPoller struct {
+	timeout time.Duration
+	client  *http.Client
+}
+
+func NewMikrotikPoller(timeout time.Duration) *MikrotikPoller {
+	if timeout <= 0 {
+		timeout = 5 * time.Second
+	}
+	return &MikrotikPoller{
+		timeout: timeout,
+		client: &http.Client{
+			Timeout: timeout,
+			Transport: &http.Transport{
+				// RouterOS ships with a self-signed certificate by default.
+				TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec
+			},
+		},
+	}
+}
+
+func (p *MikrotikPoller) Poll(ctx context.Context, dev device.Device) Sample {
+	now := time.Now().UTC()
+	if net.ParseIP(dev.IPAddress) == nil || dev.MikrotikPort < 1 || dev.MikrotikPort > 65535 ||
+		strings.TrimSpace(dev.MikrotikUsername) == "" || dev.MikrotikPassword == "" {
+		return Sample{
+			RecordedAt: now,
+			Reachable:  false,
+			PacketLoss: floatPtr(100),
+			Message:    "invalid MikroTik target configuration",
+		}
+	}
+
+	if dev.ConnectionType == device.ConnectionHTTP {
+		return p.pollHTTP(ctx, dev, now)
+	}
+	return p.pollAPI(ctx, dev, now)
+}
+
+func (p *MikrotikPoller) pollAPI(ctx context.Context, dev device.Device, now time.Time) Sample {
+	start := time.Now()
+	client, err := p.dialAPI(ctx, dev)
+	if err != nil {
+		return Sample{
+			RecordedAt: now,
+			Reachable:  false,
+			PacketLoss: floatPtr(100),
+			Message:    err.Error(),
+		}
+	}
+	defer client.Close()
+
+	resource, err := client.Run("/system/resource/print")
+	latency := time.Since(start).Milliseconds()
+	if err != nil {
+		return Sample{
+			RecordedAt: now,
+			Reachable:  false,
+			PacketLoss: floatPtr(100),
+			Message:    err.Error(),
+		}
+	}
+
+	sample := Sample{
+		RecordedAt: now,
+		Reachable:  true,
+		LatencyMS:  int64Ptr(latency),
+		PacketLoss: floatPtr(0),
+	}
+
+	if len(resource.Re) > 0 {
+		sample.CPUUsage, sample.MemUsage = parseMikrotikResource(resource.Re[0].Map)
+	}
+
+	if ifaces, err := client.Run("/interface/print"); err == nil {
+		rows := make([]map[string]string, 0, len(ifaces.Re))
+		for _, re := range ifaces.Re {
+			rows = append(rows, re.Map)
+		}
+		sample.Interfaces = collectMikrotikInterfaces(rows)
+		sample.IfInOctets, sample.IfOutOctets = sumInterfaceSamples(sample.Interfaces)
+	}
+
+	return sample
+}
+
+func (p *MikrotikPoller) dialAPI(ctx context.Context, dev device.Device) (*routeros.Client, error) {
+	address := net.JoinHostPort(dev.IPAddress, strconv.Itoa(dev.MikrotikPort))
+	dialer := net.Dialer{Timeout: p.timeout}
+	conn, err := dialer.DialContext(ctx, "tcp", address)
+	if err != nil {
+		return nil, err
+	}
+
+	deadline := time.Now().Add(p.timeout)
+	if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(deadline) {
+		deadline = ctxDeadline
+	}
+	if err := conn.SetDeadline(deadline); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+
+	var stream io.ReadWriteCloser = conn
+	if dev.MikrotikUseTLS {
+		tlsConn := tls.Client(conn, &tls.Config{
+			ServerName:         dev.IPAddress,
+			InsecureSkipVerify: true, //nolint:gosec
+		})
+		if err := tlsConn.HandshakeContext(ctx); err != nil {
+			_ = conn.Close()
+			return nil, err
+		}
+		stream = tlsConn
+	}
+
+	client, err := routeros.NewClient(stream)
+	if err != nil {
+		_ = stream.Close()
+		return nil, err
+	}
+	client.SetLogHandler(slog.New(slog.NewTextHandler(io.Discard, nil)).Handler())
+
+	if err := client.Login(dev.MikrotikUsername, dev.MikrotikPassword); err != nil {
+		_ = client.Close()
+		return nil, err
+	}
+	return client, nil
+}
+
+func (p *MikrotikPoller) pollHTTP(ctx context.Context, dev device.Device, now time.Time) Sample {
+	scheme := "http"
+	if dev.MikrotikUseTLS {
+		scheme = "https"
+	}
+	baseURL := scheme + "://" + net.JoinHostPort(dev.IPAddress, strconv.Itoa(dev.MikrotikPort))
+
+	start := time.Now()
+	var resource map[string]any
+	if err := p.getREST(ctx, baseURL+"/rest/system/resource", dev, &resource); err != nil {
+		return Sample{
+			RecordedAt: now,
+			Reachable:  false,
+			PacketLoss: floatPtr(100),
+			Message:    err.Error(),
+		}
+	}
+	latency := time.Since(start).Milliseconds()
+
+	sample := Sample{
+		RecordedAt: now,
+		Reachable:  true,
+		LatencyMS:  int64Ptr(latency),
+		PacketLoss: floatPtr(0),
+	}
+	sample.CPUUsage, sample.MemUsage = parseMikrotikResource(stringifyMap(resource))
+
+	var ifaces []map[string]any
+	if err := p.getREST(ctx, baseURL+"/rest/interface", dev, &ifaces); err == nil {
+		rows := make([]map[string]string, 0, len(ifaces))
+		for _, item := range ifaces {
+			rows = append(rows, stringifyMap(item))
+		}
+		sample.Interfaces = collectMikrotikInterfaces(rows)
+		sample.IfInOctets, sample.IfOutOctets = sumInterfaceSamples(sample.Interfaces)
+	}
+
+	return sample
+}
+
+func (p *MikrotikPoller) getREST(ctx context.Context, url string, dev device.Device, dest any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return err
+	}
+	req.SetBasicAuth(dev.MikrotikUsername, dev.MikrotikPassword)
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := p.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return &httpStatusError{code: resp.StatusCode}
+	}
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxMikrotikResponseBytes))
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(body, dest)
+}
+
+type httpStatusError struct {
+	code int
+}
+
+func (e *httpStatusError) Error() string {
+	return "mikrotik HTTP status " + strconv.Itoa(e.code)
+}
+
+func parseMikrotikResource(values map[string]string) (*float64, *float64) {
+	var cpuPtr, memPtr *float64
+
+	if rawCPU := strings.TrimSpace(values["cpu-load"]); rawCPU != "" {
+		if cpu, err := strconv.ParseFloat(rawCPU, 64); err == nil && cpu >= 0 && cpu <= 100 {
+			cpuPtr = floatPtr(roundTwoDecimals(cpu))
+		}
+	}
+
+	totalMem, errTotal := strconv.ParseFloat(strings.TrimSpace(values["total-memory"]), 64)
+	freeMem, errFree := strconv.ParseFloat(strings.TrimSpace(values["free-memory"]), 64)
+	if errTotal == nil && errFree == nil && totalMem > 0 && freeMem >= 0 && freeMem <= totalMem {
+		usedPct := math.Min(100, math.Max(0, ((totalMem-freeMem)/totalMem)*100))
+		memPtr = floatPtr(roundTwoDecimals(usedPct))
+	}
+
+	return cpuPtr, memPtr
+}
+
+// collectMikrotikInterfaces returns every interface with counters, including
+// virtual ones such as bridge, vlan, bond, and tunnel. Loopback (which has no
+// meaningful traffic) is the only type skipped.
+func collectMikrotikInterfaces(rows []map[string]string) []InterfaceSample {
+	samples := make([]InterfaceSample, 0, len(rows))
+
+	for index, row := range rows {
+		ifType := strings.ToLower(strings.TrimSpace(row["type"]))
+		if ifType == "loopback" {
+			continue
+		}
+
+		rx, errRx := strconv.ParseUint(strings.TrimSpace(row["rx-byte"]), 10, 64)
+		tx, errTx := strconv.ParseUint(strings.TrimSpace(row["tx-byte"]), 10, 64)
+		if errRx != nil || errTx != nil {
+			continue
+		}
+
+		name := strings.TrimSpace(row["name"])
+		if name == "" {
+			name = "if" + strconv.Itoa(index)
+		}
+		status := InterfaceUnknown
+		running := strings.ToLower(strings.TrimSpace(row["running"]))
+		disabled := strings.ToLower(strings.TrimSpace(row["disabled"]))
+		switch {
+		case disabled == "true" || disabled == "yes":
+			status = InterfaceDown
+		case running == "true" || running == "yes":
+			status = InterfaceUp
+		case running == "false" || running == "no":
+			status = InterfaceDown
+		}
+
+		samples = append(samples, InterfaceSample{
+			Name:      name,
+			InOctets:  uint64Ptr(rx),
+			OutOctets: uint64Ptr(tx),
+			Status:    status,
+		})
+	}
+
+	return samples
+}
+
+// sumMikrotikInterfaceBytes keeps the historical device-wide aggregate:
+// physical ports when present, otherwise non-bridge/non-vlan ports. Virtual
+// interfaces overlap their member ports, so including them here would double
+// count traffic in network_metrics.
+func sumMikrotikInterfaceBytes(rows []map[string]string) (*uint64, *uint64) {
+	var (
+		physicalIn  uint64
+		physicalOut uint64
+		hasPhysical bool
+
+		fallbackIn  uint64
+		fallbackOut uint64
+		hasFallback bool
+	)
+
+	for _, row := range rows {
+		ifType := strings.ToLower(strings.TrimSpace(row["type"]))
+		if ifType == "loopback" {
+			continue
+		}
+
+		rx, errRx := strconv.ParseUint(strings.TrimSpace(row["rx-byte"]), 10, 64)
+		tx, errTx := strconv.ParseUint(strings.TrimSpace(row["tx-byte"]), 10, 64)
+		if errRx != nil || errTx != nil {
+			continue
+		}
+
+		if isPhysicalMikrotikInterface(ifType) {
+			physicalIn += rx
+			physicalOut += tx
+			hasPhysical = true
+			continue
+		}
+		if ifType != "bridge" && ifType != "vlan" {
+			fallbackIn += rx
+			fallbackOut += tx
+			hasFallback = true
+		}
+	}
+
+	if hasPhysical {
+		return uint64Ptr(physicalIn), uint64Ptr(physicalOut)
+	}
+	if hasFallback {
+		return uint64Ptr(fallbackIn), uint64Ptr(fallbackOut)
+	}
+	return nil, nil
+}
+
+func isPhysicalMikrotikInterface(ifType string) bool {
+	switch ifType {
+	case "ether", "sfp", "sfp-sfpplus", "qsfpplus", "wlan", "wifi", "lte":
+		return true
+	default:
+		return false
+	}
+}
+
+func stringifyMap(raw map[string]any) map[string]string {
+	out := make(map[string]string, len(raw))
+	for k, v := range raw {
+		switch typed := v.(type) {
+		case string:
+			out[k] = typed
+		case float64:
+			out[k] = strconv.FormatFloat(typed, 'f', -1, 64)
+		case bool:
+			out[k] = strconv.FormatBool(typed)
+		}
+	}
+	return out
+}
