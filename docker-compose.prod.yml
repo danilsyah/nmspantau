@@ -33,6 +33,10 @@ services:
       ALERT_TG_URL: ${ALERT_TG_URL:-https://api.telegram.org}
       ALERT_TG_TOKEN: ${ALERT_TG_TOKEN:-}
       ALERT_TG_CHAT_ID: ${ALERT_TG_CHAT_ID:-}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@jaringanku.local}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin123}
+      ADMIN_NAME: ${ADMIN_NAME:-Administrator}
+      SESSION_TTL: ${SESSION_TTL:-168h}
     ports:
       - '${API_PORT:-8080}:8080'
     depends_on:

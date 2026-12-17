@@ -20,6 +20,7 @@ import (
 	"nmsjaringanku/backend/internal/metrics"
 	"nmsjaringanku/backend/internal/mikrotikcheck"
 	"nmsjaringanku/backend/internal/ping"
+	"nmsjaringanku/backend/internal/rbac"
 	"nmsjaringanku/backend/internal/snmpcheck"
 	"nmsjaringanku/backend/internal/tggateway"
 	"nmsjaringanku/backend/internal/wagateway"
@@ -57,6 +58,18 @@ func run(logger *slog.Logger) error {
 	}
 	logger.Info("database ready")
 
+	rbacStore := rbac.NewMySQLStore(db)
+	createdAdmin, err := rbac.EnsureDefaultAdmin(ctx, db, cfg.AdminEmail, cfg.AdminPassword, cfg.AdminName)
+	if err != nil {
+		return fmt.Errorf("ensure default admin: %w", err)
+	}
+	if createdAdmin {
+		logger.Info("default admin user created", "email", cfg.AdminEmail)
+		if cfg.AdminPassword == config.DefaultAdminPassword {
+			logger.Warn("default admin password is in use; set ADMIN_PASSWORD before exposing the dashboard")
+		}
+	}
+
 	store := device.NewMySQLStore(db)
 	metricStore := metrics.NewMySQLStore(db)
 	interfaceStore := metrics.NewMySQLInterfaceStore(db)
@@ -81,6 +94,8 @@ func run(logger *slog.Logger) error {
 		8*time.Second,
 	).WithBrand(appSettingsStore)
 	handler := httpapi.New(store, metricStore, interfaceStore, pingStore, db, logger, checker, mikrotikChecker).
+		WithRBAC(rbacStore).
+		WithSessionTTL(cfg.SessionTTL).
 		WithAppSettings(appSettingsStore).
 		WithWhatsApp(whatsappStore, waNotifier).
 		WithTelegram(telegramStore, tgNotifier).

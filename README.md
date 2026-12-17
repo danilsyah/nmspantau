@@ -13,6 +13,7 @@ Fondasi Tahap 1 sudah berjalan sebagai satu vertical slice:
 - Tahap 2: worker polling periodik SNMP/MikroTik beserta API metrik terbaru dan historis.
 - Tahap 3: grafik trafik RX/TX di dashboard (agregat, per perangkat, atau per interface) dan pengukuran kualitas ping (DNS, YouTube, TikTok, WhatsApp, Facebook) langsung dari router MikroTik.
 - Tahap 4: notifikasi WhatsApp saat ONU atau interface berubah online/offline, lengkap dengan halaman riwayat `/alerts` dan pengaturan gateway Fonnte di `/settings`.
+- Tahap 5: autentikasi login, manajemen pengguna, dan RBAC (peran & hak akses) di submenu **Pengaturan → Manajemen Pengguna / Peran & Hak Akses**.
 
 ## Menjalankan
 
@@ -40,6 +41,17 @@ Halaman web:
 | `/devices/{id}` | Edit, uji koneksi, grafik trafik per interface (`?iface=`, `?range=`), ping per target, dan hapus perangkat |
 | `/alerts` | Riwayat notifikasi ONU/interface online-offline beserta status pengiriman WhatsApp (auto-refresh 30 detik) |
 | `/settings` | Pengaturan WhatsApp gateway: token Fonnte, ID grup tujuan, dan pesan uji |
+| `/login` | Halaman masuk (email + kata sandi); sesi disimpan pada cookie `httpOnly` |
+| `/settings/users` | Manajemen pengguna: tambah, ubah peran/kata sandi, aktif/nonaktif, hapus |
+| `/settings/roles` | Manajemen peran & hak akses granular (matriks izin per modul) |
+
+Akun administrator awal dibuat otomatis saat API start jika tabel `users` masih kosong:
+
+- `ADMIN_EMAIL` (default `admin@jaringanku.local`)
+- `ADMIN_PASSWORD` (default `admin123`, minimal 8 karakter)
+- `ADMIN_NAME` (default `Administrator`)
+
+> Ganti `ADMIN_PASSWORD` sebelum menjalankan pertama kali di produksi. Setelah ada pengguna, variabel ini tidak lagi membuat akun baru.
 
 Perintah umum:
 
@@ -97,7 +109,19 @@ Semua respons sukses berbentuk `{"data": ...}`. Error berbentuk:
 
 | Method | Path | Keterangan |
 | --- | --- | --- |
-| `GET` | `/healthz` | Status API + koneksi database |
+| `GET` | `/healthz` | Status API + koneksi database (tanpa autentikasi) |
+| `POST` | `/api/v1/auth/login` | Masuk dengan email & kata sandi; mengembalikan token sesi opaque (`Bearer`) |
+| `GET` | `/api/v1/auth/me` | Profil pengguna aktif beserta daftar izin (`data.user`, `data.permissions`) |
+| `POST` | `/api/v1/auth/logout` | Akhiri sesi aktif (menghapus token dari database) |
+| `GET` | `/api/v1/users` | Daftar pengguna (izin `users.view`) |
+| `POST` | `/api/v1/users` | Tambah pengguna (izin `users.manage`) |
+| `PUT` | `/api/v1/users/{id}` | Ubah pengguna; kata sandi kosong mempertahankan hash lama (izin `users.manage`) |
+| `DELETE` | `/api/v1/users/{id}` | Hapus pengguna (izin `users.manage`) |
+| `GET` | `/api/v1/roles` | Daftar peran beserta izinnya (izin `roles.view`) |
+| `POST` | `/api/v1/roles` | Buat peran (izin `roles.manage`) |
+| `PUT` | `/api/v1/roles/{id}` | Ubah peran dan izinnya; peran `admin` dilindungi (izin `roles.manage`) |
+| `DELETE` | `/api/v1/roles/{id}` | Hapus peran kustom yang tidak sedang dipakai pengguna (izin `roles.manage`) |
+| `GET` | `/api/v1/permissions` | Katalog izin yang tersedia (izin `roles.view`) |
 | `GET` | `/api/v1/devices` | Daftar perangkat (`?search=` dan `?status=online\|offline\|unknown`) |
 | `POST` | `/api/v1/devices` | Tambah perangkat |
 | `GET` | `/api/v1/devices/{id}` | Detail perangkat |
@@ -120,10 +144,19 @@ Semua respons sukses berbentuk `{"data": ...}`. Error berbentuk:
 | `PUT` | `/api/v1/settings/whatsapp` | Simpan token Fonnte dan ID grup; token kosong mempertahankan token tersimpan |
 | `POST` | `/api/v1/settings/whatsapp/test` | Kirim pesan uji ke grup tujuan |
 
+Semua endpoint `/api/v1/*` selain `POST /api/v1/auth/login` wajib menyertakan header `Authorization: Bearer <token>`. Endpoint juga memeriksa izin sesuai peran pengguna dan mengembalikan `401`/`403` bila sesi tidak valid atau izin kurang.
+
 Contoh:
 
 ```bash
-curl -s http://localhost:8080/api/v1/devices
+# Login dan simpan token
+TOKEN=$(curl -s -X POST http://localhost:8080/api/v1/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"admin@jaringanku.local","password":"admin123"}' \
+  | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')
+
+curl -s http://localhost:8080/api/v1/devices \
+  -H "Authorization: Bearer $TOKEN"
 
 curl -s -X POST http://localhost:8080/api/v1/devices \
   -H 'Content-Type: application/json' \
@@ -255,6 +288,15 @@ curl -s 'http://localhost:8080/api/v1/alerts?limit=20'
 curl -s 'http://localhost:8080/api/v1/alerts?source=interface&status=offline&limit=50'
 ```
 
+## Autentikasi & RBAC
+
+- **Login**: `POST /api/v1/auth/login` memverifikasi email + kata sandi bcrypt, menolak akun nonaktif, lalu menerbitkan token acak opaque. Hash SHA-256 token disimpan di `user_sessions` bersama masa berlaku (`SESSION_TTL`, default 7 hari); token asli hanya dikirim ke klien.
+- **Sesi web**: SvelteKit menyimpan token pada cookie `httpOnly`, `sameSite=lax`, dan meneruskan `Authorization: Bearer` ke API dari sisi server melalui `src/hooks.server.ts`. Halaman yang membutuhkan izin tertentu dialihkan ke `/forbidden` bila izin tidak dimiliki.
+- **Izin**: katalog izin mencakup monitoring (`dashboard.view`, `devices.view/manage`, `onus.view/manage`, `alerts.view`, `anomalies.view`), pengaturan (`settings.view/manage`), dan RBAC (`users.view/manage`, `roles.view/manage`). Izin dibaca ulang dari database pada setiap permintaan sehingga perubahan peran langsung berlaku.
+- **Peran bawaan**: `admin` (seluruh izin, dilindungi), `operator` (monitoring + kelola perangkat/ONU), dan `viewer` (lihat monitoring saja). Peran bawaan sistem tidak dapat dihapus; hanya peran kustom tanpa pengguna yang dapat dihapus.
+- **Pengamanan**: pengguna tidak dapat menghapus, menonaktifkan, atau mengubah peran akunnya sendiri; email dan nama peran unik; kata sandi minimal 8 karakter (bcrypt).
+- **Halaman**: `/settings/users` dan `/settings/roles` berada di submenu **Pengaturan** dan hanya muncul bagi peran yang memiliki izin terkait.
+
 ## Struktur
 
 ```text
@@ -275,6 +317,7 @@ curl -s 'http://localhost:8080/api/v1/alerts?source=interface&status=offline&lim
 │       ├── snmpcheck/            # probe SNMP GET sekali jalan
 │       ├── mikrotikcheck/        # probe RouterOS API + REST HTTP
 │       ├── ping/                 # probe RouterOS /ping, store, worker, health
+│       ├── rbac/                 # model, validasi, store pengguna/peran/sesi, bcrypt
 │       ├── wagateway/            # pengaturan token/grup Fonnte + client pengiriman
 │       └── httpapi/              # router, handler, test
 ├── frontend/
@@ -282,12 +325,15 @@ curl -s 'http://localhost:8080/api/v1/alerts?source=interface&status=offline&lim
 │       ├── lib/
 │       │   ├── components/       # form perangkat, tabel ONU, grafik trafik
 │       │   └── server/           # API client server-side
+│       ├── hooks.server.ts       # proteksi rute & penerusan sesi ke API
 │       └── routes/
 │           ├── +page.*           # dashboard
 │           ├── alerts/           # riwayat notifikasi WhatsApp
 │           ├── devices/          # daftar, tambah, edit perangkat
+│           ├── login/            # halaman masuk & pembuatan cookie sesi
+│           ├── logout/           # akhiri sesi & hapus cookie
 │           ├── onus/             # monitoring ONU seluruh OLT
-│           └── settings/         # pengaturan WhatsApp gateway
+│           └── settings/         # pengaturan, manajemen pengguna, peran & izin
 ├── docs/                         # PRD, arsitektur, feature map
 └── docker-compose.yml
 ```

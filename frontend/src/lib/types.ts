@@ -415,3 +415,63 @@ export function anomalyCategoryLabel(value: AnomalyCategory): string {
 export function anomalySeverityLabel(value: AnomalySeverity): string {
 	return ANOMALY_SEVERITY_LABELS[value] ?? value;
 }
+
+export interface AuthUser {
+	id: number;
+	name: string;
+	email: string;
+	roleId: number | null;
+	roleName: string;
+	roleSlug: string;
+	waNumber: string;
+	isActive: boolean;
+	lastLoginAt: string | null;
+	createdAt: string;
+	updatedAt: string;
+}
+
+export interface PermissionItem {
+	code: string;
+	name: string;
+	group: string;
+	description: string;
+}
+
+export interface Role {
+	id: number;
+	name: string;
+	slug: string;
+	description: string;
+	isSystem: boolean;
+	permissions: string[];
+	userCount: number;
+	createdAt: string;
+	updatedAt: string;
+}
+
+export interface RoleInput {
+	name: string;
+	description: string;
+	permissions: string[];
+}
+
+export interface UserInput {
+	name: string;
+	email: string;
+	password: string;
+	roleId: number;
+	waNumber: string;
+	isActive: boolean;
+}
+
+export interface LoginResult {
+	token: string;
+	expiresAt: string;
+	user: AuthUser;
+	permissions: string[];
+}
+
+export interface SessionInfo {
+	user: AuthUser;
+	permissions: string[];
+}

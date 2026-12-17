@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+const (
+	DefaultAdminEmail    = "admin@jaringanku.local"
+	DefaultAdminPassword = "admin123"
+)
+
 type Config struct {
 	HTTPAddr               string
 	DatabaseDSN            string
@@ -31,6 +36,11 @@ type Config struct {
 	AlertTGURL     string
 	AlertTGToken   string
 	AlertTGChatID  string
+
+	SessionTTL    time.Duration
+	AdminEmail    string
+	AdminPassword string
+	AdminName     string
 }
 
 func Load() (Config, error) {
@@ -57,6 +67,10 @@ func Load() (Config, error) {
 		AlertTGURL:             env("ALERT_TG_URL", "https://api.telegram.org"),
 		AlertTGToken:           os.Getenv("ALERT_TG_TOKEN"),
 		AlertTGChatID:          os.Getenv("ALERT_TG_CHAT_ID"),
+		SessionTTL:             envDuration("SESSION_TTL", 7*24*time.Hour),
+		AdminEmail:             env("ADMIN_EMAIL", DefaultAdminEmail),
+		AdminPassword:          env("ADMIN_PASSWORD", DefaultAdminPassword),
+		AdminName:              env("ADMIN_NAME", "Administrator"),
 	}
 
 	if cfg.DatabaseDSN == "" {

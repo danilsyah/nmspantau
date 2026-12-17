@@ -2280,3 +2280,366 @@ tbody tr:hover {
 		grid-template-columns: 1fr;
 	}
 }
+
+/* ---------- Login & authentication shell ---------- */
+
+.login-shell {
+	display: grid;
+	place-items: center;
+	min-height: 100vh;
+	padding: 28px 16px;
+	background:
+		radial-gradient(circle at 12% 8%, rgba(37, 99, 235, 0.16), transparent 42%),
+		radial-gradient(circle at 88% 92%, rgba(6, 182, 212, 0.14), transparent 45%), var(--bg);
+}
+
+.login-page {
+	width: min(100%, 430px);
+}
+
+.login-card {
+	display: grid;
+	gap: 20px;
+	padding: 30px 28px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-lg);
+	background: var(--surface);
+	box-shadow: var(--shadow-md);
+}
+
+.login-brand {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+}
+
+.login-mark {
+	width: 44px;
+	height: 44px;
+	border-radius: 13px;
+}
+
+.login-brand-sub {
+	display: block;
+	font-size: 10px;
+	font-weight: 700;
+	letter-spacing: 0.14em;
+	text-transform: uppercase;
+	color: var(--muted);
+}
+
+.login-heading h1 {
+	margin: 4px 0 8px;
+	font-size: 24px;
+	letter-spacing: -0.02em;
+}
+
+.login-heading p {
+	margin: 0;
+	font-size: 13.5px;
+}
+
+.login-form {
+	padding: 0;
+	gap: 14px;
+}
+
+.login-show {
+	font-weight: 500;
+}
+
+.login-submit {
+	justify-content: center;
+	width: 100%;
+	margin-top: 4px;
+}
+
+.login-foot {
+	margin: 0;
+	padding-top: 16px;
+	border-top: 1px solid var(--border);
+	font-size: 12px;
+	line-height: 1.6;
+	color: var(--muted);
+}
+
+/* ---------- Sidebar user card ---------- */
+
+.sidebar-user {
+	display: grid;
+	gap: 10px;
+}
+
+.user-identity {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-width: 0;
+}
+
+.user-avatar {
+	display: grid;
+	place-items: center;
+	flex: 0 0 auto;
+	width: 34px;
+	height: 34px;
+	border-radius: 50%;
+	background: linear-gradient(135deg, #2563eb, #06b6d4);
+	font-size: 12px;
+	font-weight: 700;
+	color: #fff;
+}
+
+.user-copy {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+
+.user-copy strong {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.user-email {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	font-size: 11px;
+	white-space: nowrap;
+	color: #8296b3;
+}
+
+.user-role {
+	justify-self: start;
+	padding: 3px 9px;
+	border-radius: 999px;
+	background: rgba(37, 99, 235, 0.22);
+	font-size: 11px;
+	font-weight: 600;
+	color: #bfdbfe;
+}
+
+.sidebar-logout {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 7px;
+	width: 100%;
+	padding: 8px 10px;
+	border: 1px solid rgba(148, 163, 184, 0.22);
+	border-radius: 9px;
+	background: transparent;
+	font-size: 12px;
+	font-weight: 600;
+	color: #cbd5e1;
+	cursor: pointer;
+	transition:
+		background 0.15s ease,
+		border-color 0.15s ease,
+		color 0.15s ease;
+}
+
+.sidebar-logout:hover {
+	border-color: rgba(248, 113, 113, 0.5);
+	background: rgba(220, 38, 38, 0.16);
+	color: #fecaca;
+}
+
+/* ---------- Error & forbidden pages ---------- */
+
+.error-page {
+	display: grid;
+	place-items: center;
+	min-height: 55vh;
+}
+
+.error-card {
+	display: grid;
+	gap: 10px;
+	width: min(100%, 520px);
+	padding: 28px;
+}
+
+.error-card h1 {
+	margin: 0;
+	font-size: 24px;
+	letter-spacing: -0.02em;
+}
+
+.error-card p {
+	margin: 0;
+}
+
+.error-card .form-actions {
+	padding-top: 10px;
+}
+
+/* ---------- Login shell spacing ---------- */
+
+@media (max-width: 900px) {
+	.app-shell {
+		grid-template-columns: 1fr;
+	}
+
+	.sidebar {
+		position: static;
+		height: auto;
+	}
+}
+
+/* ---------- RBAC user & role management ---------- */
+
+.rbac-form-card {
+	max-width: 980px;
+	margin-bottom: 18px;
+}
+
+.banner.info {
+	border-color: #bfdbfe;
+	background: var(--primary-soft);
+	color: #1e40af;
+}
+
+.field-label {
+	font-size: 13px;
+	font-weight: 600;
+}
+
+.field textarea {
+	width: 100%;
+	padding: 10px 12px;
+	border: 1px solid var(--border);
+	border-radius: 10px;
+	background: #fff;
+	font: inherit;
+	color: var(--text);
+	resize: vertical;
+}
+
+.rbac-table td {
+	white-space: nowrap;
+}
+
+.rbac-table .rbac-desc {
+	max-width: 280px;
+	white-space: normal;
+	line-height: 1.5;
+	color: var(--muted);
+}
+
+.rbac-user-name,
+.rbac-role-name {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	max-width: 240px;
+}
+
+.col-actions {
+	text-align: right;
+}
+
+.permission-groups {
+	display: grid;
+	gap: 14px;
+}
+
+.permission-group {
+	margin: 0;
+	padding: 14px 16px 16px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+	background: var(--surface-muted);
+}
+
+.permission-group legend {
+	padding: 0 6px;
+	font-size: 11px;
+	font-weight: 700;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	color: var(--muted);
+}
+
+.permission-grid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 10px;
+}
+
+.permission-option {
+	display: flex;
+	align-items: flex-start;
+	gap: 10px;
+	padding: 12px;
+	border: 1px solid var(--border);
+	border-radius: 10px;
+	background: var(--surface);
+	cursor: pointer;
+	transition:
+		border-color 0.15s ease,
+		box-shadow 0.15s ease;
+}
+
+.permission-option:hover {
+	border-color: #cbd5e1;
+}
+
+.permission-option:has(input:checked) {
+	border-color: var(--primary);
+	box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+}
+
+.permission-option input {
+	width: 16px;
+	height: 16px;
+	margin-top: 2px;
+	flex: 0 0 auto;
+	accent-color: var(--primary);
+}
+
+.permission-copy {
+	display: grid;
+	gap: 3px;
+	min-width: 0;
+}
+
+.permission-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+}
+
+.permission-head strong {
+	font-size: 13px;
+}
+
+.permission-code {
+	font-size: 10.5px;
+	color: var(--muted);
+}
+
+.permission-desc {
+	font-size: 12px;
+	line-height: 1.5;
+	color: var(--muted);
+}
+
+.permission-tags {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 5px;
+	max-width: 300px;
+}
+
+@media (max-width: 760px) {
+	.permission-grid {
+		grid-template-columns: 1fr;
+	}
+
+	.rbac-form-card {
+		margin-bottom: 14px;
+	}
+}

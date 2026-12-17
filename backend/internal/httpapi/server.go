@@ -17,6 +17,7 @@ import (
 	"nmsjaringanku/backend/internal/mikrotikcheck"
 	"nmsjaringanku/backend/internal/oltonu"
 	"nmsjaringanku/backend/internal/ping"
+	"nmsjaringanku/backend/internal/rbac"
 	"nmsjaringanku/backend/internal/snmpcheck"
 	"nmsjaringanku/backend/internal/tggateway"
 	"nmsjaringanku/backend/internal/wagateway"
@@ -36,6 +37,8 @@ type Server struct {
 	waNotifier  *alert.WANotifier
 	telegram    tggateway.Store
 	tgNotifier  *alert.TelegramNotifier
+	rbac        rbac.Store
+	sessionTTL  time.Duration
 	db          *sql.DB
 	logger      *slog.Logger
 	checker     snmpcheck.Checker
@@ -63,6 +66,7 @@ func New(devices device.Store, metricStore metrics.Store, interfaceStore metrics
 	var waNotifier *alert.WANotifier
 	var telegramStore tggateway.Store
 	var tgNotifier *alert.TelegramNotifier
+	var rbacStore rbac.Store
 	if db != nil {
 		alertStore = alert.NewMySQLStore(db)
 		anomalyStore = anomaly.NewMySQLStore(db)
@@ -71,6 +75,7 @@ func New(devices device.Store, metricStore metrics.Store, interfaceStore metrics
 		waNotifier = alert.NewWANotifier(whatsappStore, "", "", "", 5*time.Second).WithBrand(appSettingsStore)
 		telegramStore = tggateway.NewMySQLStore(db)
 		tgNotifier = alert.NewTelegramNotifier(telegramStore, "", "", "", 5*time.Second).WithBrand(appSettingsStore)
+		rbacStore = rbac.NewMySQLStore(db)
 	}
 	if checker == nil {
 		checker = snmpcheck.New(5 * time.Second)
@@ -92,6 +97,8 @@ func New(devices device.Store, metricStore metrics.Store, interfaceStore metrics
 		waNotifier:  waNotifier,
 		telegram:    telegramStore,
 		tgNotifier:  tgNotifier,
+		rbac:        rbacStore,
+		sessionTTL:  7 * 24 * time.Hour,
 		db:          db,
 		logger:      logger,
 		checker:     checker,
@@ -150,6 +157,20 @@ func (s *Server) WithAppSettings(store appsettings.Store) *Server {
 	return s
 }
 
+func (s *Server) WithRBAC(store rbac.Store) *Server {
+	if store != nil {
+		s.rbac = store
+	}
+	return s
+}
+
+func (s *Server) WithSessionTTL(ttl time.Duration) *Server {
+	if ttl > 0 {
+		s.sessionTTL = ttl
+	}
+	return s
+}
+
 func (s *Server) Router() http.Handler {
 	router := gin.New()
 	router.Use(gin.Recovery(), s.requestLogger())
@@ -157,37 +178,52 @@ func (s *Server) Router() http.Handler {
 	router.GET("/healthz", s.health)
 
 	v1 := router.Group("/api/v1")
-	v1.GET("/devices", s.listDevices)
-	v1.POST("/devices", s.createDevice)
-	v1.GET("/devices/:id", s.getDevice)
-	v1.PUT("/devices/:id", s.updateDevice)
-	v1.DELETE("/devices/:id", s.deleteDevice)
-	v1.POST("/devices/:id/test-connection", s.testDeviceConnection)
-	v1.GET("/devices/:id/metrics", s.listDeviceMetrics)
-	v1.GET("/devices/:id/metrics/latest", s.getLatestDeviceMetric)
-	v1.GET("/devices/:id/interfaces", s.listDeviceInterfaces)
-	v1.GET("/devices/:id/traffic", s.listDeviceTraffic)
-	v1.GET("/devices/:id/ping", s.listDevicePingChecks)
-	v1.GET("/devices/:id/onus", s.listDeviceONUs)
-	v1.POST("/devices/:id/onus/sync", s.syncDeviceONUs)
-	v1.PATCH("/devices/:id/onus/:onuId", s.updateONUAlias)
-	v1.GET("/onus", s.listAllONUs)
-	v1.GET("/interfaces", s.listInterfaces)
-	v1.GET("/metrics/latest", s.listLatestMetrics)
-	v1.GET("/metrics/traffic", s.listTraffic)
-	v1.GET("/alerts", s.listAlerts)
-	v1.GET("/anomalies", s.listAnomalies)
-	v1.GET("/settings/branding", s.getBrandingSettings)
-	v1.PUT("/settings/branding", s.updateBrandingSettings)
-	v1.GET("/settings/whatsapp", s.getWhatsAppSettings)
-	v1.PUT("/settings/whatsapp", s.updateWhatsAppSettings)
-	v1.POST("/settings/whatsapp/test", s.testWhatsAppGateway)
-	v1.GET("/settings/telegram", s.getTelegramSettings)
-	v1.PUT("/settings/telegram", s.updateTelegramSettings)
-	v1.POST("/settings/telegram/test", s.testTelegramGateway)
-	v1.GET("/ping/health", s.listPingHealth)
-	v1.GET("/ping/health/devices", s.listDevicePingHealth)
-	v1.GET("/ping/checks", s.listPingChecks)
+	v1.POST("/auth/login", s.login)
+	v1.GET("/auth/me", s.authorize(""), s.me)
+	v1.POST("/auth/logout", s.logout)
+
+	v1.GET("/users", s.authorize(rbac.PermissionUsersView), s.listUsers)
+	v1.POST("/users", s.authorize(rbac.PermissionUsersManage), s.createUser)
+	v1.PUT("/users/:id", s.authorize(rbac.PermissionUsersManage), s.updateUser)
+	v1.DELETE("/users/:id", s.authorize(rbac.PermissionUsersManage), s.deleteUser)
+
+	v1.GET("/roles", s.authorize(rbac.PermissionRolesView), s.listRoles)
+	v1.POST("/roles", s.authorize(rbac.PermissionRolesManage), s.createRole)
+	v1.PUT("/roles/:id", s.authorize(rbac.PermissionRolesManage), s.updateRole)
+	v1.DELETE("/roles/:id", s.authorize(rbac.PermissionRolesManage), s.deleteRole)
+	v1.GET("/permissions", s.authorize(rbac.PermissionRolesView), s.listPermissions)
+
+	v1.GET("/devices", s.authorize(rbac.PermissionDevicesView), s.listDevices)
+	v1.POST("/devices", s.authorize(rbac.PermissionDevicesManage), s.createDevice)
+	v1.GET("/devices/:id", s.authorize(rbac.PermissionDevicesView), s.getDevice)
+	v1.PUT("/devices/:id", s.authorize(rbac.PermissionDevicesManage), s.updateDevice)
+	v1.DELETE("/devices/:id", s.authorize(rbac.PermissionDevicesManage), s.deleteDevice)
+	v1.POST("/devices/:id/test-connection", s.authorize(rbac.PermissionDevicesManage), s.testDeviceConnection)
+	v1.GET("/devices/:id/metrics", s.authorize(rbac.PermissionDevicesView), s.listDeviceMetrics)
+	v1.GET("/devices/:id/metrics/latest", s.authorize(rbac.PermissionDevicesView), s.getLatestDeviceMetric)
+	v1.GET("/devices/:id/interfaces", s.authorize(rbac.PermissionDevicesView), s.listDeviceInterfaces)
+	v1.GET("/devices/:id/traffic", s.authorize(rbac.PermissionDevicesView), s.listDeviceTraffic)
+	v1.GET("/devices/:id/ping", s.authorize(rbac.PermissionDevicesView), s.listDevicePingChecks)
+	v1.GET("/devices/:id/onus", s.authorize(rbac.PermissionOnusView), s.listDeviceONUs)
+	v1.POST("/devices/:id/onus/sync", s.authorize(rbac.PermissionOnusManage), s.syncDeviceONUs)
+	v1.PATCH("/devices/:id/onus/:onuId", s.authorize(rbac.PermissionOnusManage), s.updateONUAlias)
+	v1.GET("/onus", s.authorize(rbac.PermissionOnusView), s.listAllONUs)
+	v1.GET("/interfaces", s.authorize(rbac.PermissionDevicesView), s.listInterfaces)
+	v1.GET("/metrics/latest", s.authorize(rbac.PermissionDashboardView), s.listLatestMetrics)
+	v1.GET("/metrics/traffic", s.authorize(rbac.PermissionDashboardView), s.listTraffic)
+	v1.GET("/alerts", s.authorize(rbac.PermissionAlertsView), s.listAlerts)
+	v1.GET("/anomalies", s.authorize(rbac.PermissionAnomaliesView), s.listAnomalies)
+	v1.GET("/settings/branding", s.authorize(rbac.PermissionSettingsView), s.getBrandingSettings)
+	v1.PUT("/settings/branding", s.authorize(rbac.PermissionSettingsMgmt), s.updateBrandingSettings)
+	v1.GET("/settings/whatsapp", s.authorize(rbac.PermissionSettingsView), s.getWhatsAppSettings)
+	v1.PUT("/settings/whatsapp", s.authorize(rbac.PermissionSettingsMgmt), s.updateWhatsAppSettings)
+	v1.POST("/settings/whatsapp/test", s.authorize(rbac.PermissionSettingsMgmt), s.testWhatsAppGateway)
+	v1.GET("/settings/telegram", s.authorize(rbac.PermissionSettingsView), s.getTelegramSettings)
+	v1.PUT("/settings/telegram", s.authorize(rbac.PermissionSettingsMgmt), s.updateTelegramSettings)
+	v1.POST("/settings/telegram/test", s.authorize(rbac.PermissionSettingsMgmt), s.testTelegramGateway)
+	v1.GET("/ping/health", s.authorize(rbac.PermissionDashboardView), s.listPingHealth)
+	v1.GET("/ping/health/devices", s.authorize(rbac.PermissionDashboardView), s.listDevicePingHealth)
+	v1.GET("/ping/checks", s.authorize(rbac.PermissionDashboardView), s.listPingChecks)
 
 	return router
 }

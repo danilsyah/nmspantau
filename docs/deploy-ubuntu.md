@@ -55,9 +55,17 @@ WEB_PORT=3000
 # Contoh pakai IP server: http://IP_SERVER:3000
 # Contoh pakai domain HTTPS: https://nms.domainanda.com
 WEB_ORIGIN=http://IP_SERVER_ANDA:3000
+
+# Akun administrator awal (dibuat hanya saat tabel pengguna masih kosong)
+ADMIN_EMAIL=admin@domainanda.com
+ADMIN_PASSWORD=ganti_password_admin_yang_kuat
+ADMIN_NAME=Administrator
+SESSION_TTL=168h
 ```
 
-> **Catatan:** Jika `WEB_ORIGIN` tidak sesuai dengan alamat akses di browser, aksi form (tambah perangkat, ubah alias ONU, simpan pengaturan notifikasi) akan ditolak oleh proteksi CSRF SvelteKit.
+> **Catatan:** Jika `WEB_ORIGIN` tidak sesuai dengan alamat akses di browser, aksi form (login, tambah perangkat, ubah alias ONU, simpan pengaturan notifikasi) akan ditolak oleh proteksi CSRF SvelteKit.
+>
+> **Penting:** Ganti `ADMIN_PASSWORD` sebelum menjalankan API pertama kali. Akun admin hanya dibuat otomatis saat belum ada pengguna di database, dan password disimpan sebagai hash bcrypt.
 
 ## 4. Akses Image GHCR
 

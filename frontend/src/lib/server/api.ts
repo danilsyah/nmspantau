@@ -1,4 +1,5 @@
 import { API_BASE_URL } from '$app/env/private';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type {
 	AlertEvent,
 	AlertSource,
@@ -7,6 +8,7 @@ import type {
 	AnomalyReport,
 	AnomalySeverity,
 	AnomalyWindow,
+	AuthUser,
 	BrandingSettings,
 	BrandingSettingsInput,
 	ConnectionTestResult,
@@ -21,16 +23,34 @@ import type {
 	OltOnuWithDevice,
 	PingDeviceTargetHealth,
 	PingCheck,
+	PermissionItem,
 	PingTargetHealth,
+	Role,
+	RoleInput,
+	SessionInfo,
 	SnmpVersion,
 	TelegramSettings,
 	TelegramSettingsInput,
 	TrafficPoint,
+	UserInput,
 	WhatsAppSettings,
-	WhatsAppSettingsInput
+	WhatsAppSettingsInput,
+	LoginResult
 } from '#lib/types';
 
 const baseUrl = () => API_BASE_URL.replace(/\/+$/, '');
+
+// The server hooks wrap every authenticated request in this async context so
+// existing API helpers keep their signatures while sending the session token.
+const authContext = new AsyncLocalStorage<{ token: string }>();
+
+export function runWithAuth<T>(token: string | undefined, callback: () => T): T {
+	return authContext.run({ token: token ?? '' }, callback);
+}
+
+function activeToken(): string {
+	return authContext.getStore()?.token ?? '';
+}
 
 export class ApiError extends Error {
 	readonly status: number;
@@ -52,13 +72,19 @@ interface ErrorPayload {
 	};
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function request<T>(path: string, init?: RequestInit, tokenOverride?: string): Promise<T> {
+	const token = tokenOverride ?? activeToken();
+	const headers: Record<string, string> = {
+		accept: 'application/json',
+		...(init?.body ? { 'content-type': 'application/json' } : {})
+	};
+	if (token) {
+		headers.authorization = `Bearer ${token}`;
+	}
+
 	const response = await fetch(`${baseUrl()}${path}`, {
 		...init,
-		headers: {
-			accept: 'application/json',
-			...(init?.body ? { 'content-type': 'application/json' } : {})
-		}
+		headers
 	});
 
 	if (response.status === 204) {
@@ -364,4 +390,76 @@ export interface ConnectionTestInput {
 	mikrotikPassword?: string;
 	mikrotikPort?: number;
 	mikrotikUseTls?: boolean;
+}
+
+export async function login(email: string, password: string): Promise<LoginResult> {
+	const payload = await request<{ data: LoginResult }>('/api/v1/auth/login', {
+		method: 'POST',
+		body: JSON.stringify({ email, password })
+	});
+	return payload.data;
+}
+
+export async function getSession(token: string): Promise<SessionInfo> {
+	const payload = await request<{ data: SessionInfo }>('/api/v1/auth/me', undefined, token);
+	return payload.data;
+}
+
+export async function logout(token: string): Promise<void> {
+	await request<void>('/api/v1/auth/logout', { method: 'POST' }, token);
+}
+
+export async function listUsers(): Promise<AuthUser[]> {
+	const payload = await request<{ data: AuthUser[] }>('/api/v1/users');
+	return payload.data;
+}
+
+export async function createUser(input: UserInput): Promise<AuthUser> {
+	const payload = await request<{ data: AuthUser }>('/api/v1/users', {
+		method: 'POST',
+		body: JSON.stringify(input)
+	});
+	return payload.data;
+}
+
+export async function updateUser(id: number, input: UserInput): Promise<AuthUser> {
+	const payload = await request<{ data: AuthUser }>(`/api/v1/users/${id}`, {
+		method: 'PUT',
+		body: JSON.stringify(input)
+	});
+	return payload.data;
+}
+
+export async function deleteUser(id: number): Promise<void> {
+	await request<void>(`/api/v1/users/${id}`, { method: 'DELETE' });
+}
+
+export async function listRoles(): Promise<Role[]> {
+	const payload = await request<{ data: Role[] }>('/api/v1/roles');
+	return payload.data;
+}
+
+export async function listPermissions(): Promise<PermissionItem[]> {
+	const payload = await request<{ data: PermissionItem[] }>('/api/v1/permissions');
+	return payload.data;
+}
+
+export async function createRole(input: RoleInput): Promise<Role> {
+	const payload = await request<{ data: Role }>('/api/v1/roles', {
+		method: 'POST',
+		body: JSON.stringify(input)
+	});
+	return payload.data;
+}
+
+export async function updateRole(id: number, input: RoleInput): Promise<Role> {
+	const payload = await request<{ data: Role }>(`/api/v1/roles/${id}`, {
+		method: 'PUT',
+		body: JSON.stringify(input)
+	});
+	return payload.data;
+}
+
+export async function deleteRole(id: number): Promise<void> {
+	await request<void>(`/api/v1/roles/${id}`, { method: 'DELETE' });
 }
