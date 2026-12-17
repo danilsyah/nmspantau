@@ -14,6 +14,17 @@
 	const isAlerts = $derived(pathname === '/alerts' || pathname.startsWith('/alerts/'));
 	const isDevices = $derived(pathname === '/devices' || pathname.startsWith('/devices/'));
 	const isSettings = $derived(pathname === '/settings' || pathname.startsWith('/settings/'));
+	const isSettingsGeneral = $derived(pathname === '/settings');
+	const isSettingsNotifications = $derived(
+		pathname === '/settings/notifications' || pathname.startsWith('/settings/notifications/')
+	);
+
+	let settingsOpen = $state(false);
+	$effect(() => {
+		if (isSettings) {
+			settingsOpen = true;
+		}
+	});
 </script>
 
 <svelte:head>
@@ -148,28 +159,64 @@
 				</svg>
 				Perangkat
 			</a>
-			<a
-				class="nav-item"
-				class:active={isSettings}
-				href={resolve('/settings')}
-				aria-current={isSettings ? 'page' : undefined}
-			>
-				<svg
-					width="17"
-					height="17"
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="2"
+			<div class="nav-group" class:open={settingsOpen}>
+				<button
+					type="button"
+					class="nav-item nav-group-toggle"
+					class:active-parent={isSettings}
+					aria-expanded={settingsOpen}
+					onclick={() => (settingsOpen = !settingsOpen)}
 				>
-					<circle cx="12" cy="12" r="3" />
-					<path
-						d="M19.4 15a1.7 1.7 0 00.34 1.87l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.7 1.7 0 00-1.87-.34 1.7 1.7 0 00-1 1.55V21a2 2 0 11-4 0v-.09a1.7 1.7 0 00-1.11-1.55 1.7 1.7 0 00-1.87.34l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.7 1.7 0 00.34-1.87 1.7 1.7 0 00-1.55-1H3a2 2 0 110-4h.09a1.7 1.7 0 001.55-1.11 1.7 1.7 0 00-.34-1.87l-.06-.06a2 2 0 112.83-2.83l.06.06a1.7 1.7 0 001.87.34H9a1.7 1.7 0 001-1.55V3a2 2 0 114 0v.09a1.7 1.7 0 001 1.55 1.7 1.7 0 001.87-.34l.06-.06a2 2 0 112.83 2.83l-.06.06a1.7 1.7 0 00-.34 1.87V9a1.7 1.7 0 001.55 1H21a2 2 0 110 4h-.09a1.7 1.7 0 00-1.55 1z"
-						stroke-linejoin="round"
-					/>
-				</svg>
-				Pengaturan
-			</a>
+					<svg
+						width="17"
+						height="17"
+						viewBox="0 0 24 24"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="2"
+					>
+						<circle cx="12" cy="12" r="3" />
+						<path
+							d="M19.4 15a1.7 1.7 0 00.34 1.87l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.7 1.7 0 00-1.87-.34 1.7 1.7 0 00-1 1.55V21a2 2 0 11-4 0v-.09a1.7 1.7 0 00-1.11-1.55 1.7 1.7 0 00-1.87.34l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.7 1.7 0 00.34-1.87 1.7 1.7 0 00-1.55-1H3a2 2 0 110-4h.09a1.7 1.7 0 001.55-1.11 1.7 1.7 0 00-.34-1.87l-.06-.06a2 2 0 112.83-2.83l.06.06a1.7 1.7 0 001.87.34H9a1.7 1.7 0 001-1.55V3a2 2 0 114 0v.09a1.7 1.7 0 001 1.55 1.7 1.7 0 001.87-.34l.06-.06a2 2 0 112.83 2.83l-.06.06a1.7 1.7 0 00-.34 1.87V9a1.7 1.7 0 001.55 1H21a2 2 0 110 4h-.09a1.7 1.7 0 00-1.55 1z"
+							stroke-linejoin="round"
+						/>
+					</svg>
+					<span>Pengaturan</span>
+					<svg
+						class="nav-chevron"
+						width="14"
+						height="14"
+						viewBox="0 0 24 24"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="2.2"
+						aria-hidden="true"
+					>
+						<path d="M9 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round" />
+					</svg>
+				</button>
+
+				{#if settingsOpen}
+					<div class="nav-submenu" role="group" aria-label="Submenu Pengaturan">
+						<a
+							class="nav-subitem"
+							class:active={isSettingsGeneral}
+							href={resolve('/settings')}
+							aria-current={isSettingsGeneral ? 'page' : undefined}
+						>
+							Umum &amp; Brand
+						</a>
+						<a
+							class="nav-subitem"
+							class:active={isSettingsNotifications}
+							href={resolve('/settings/notifications')}
+							aria-current={isSettingsNotifications ? 'page' : undefined}
+						>
+							Pengaturan Notifikasi
+						</a>
+					</div>
+				{/if}
+			</div>
 
 			<p class="nav-label">Tahap berikutnya</p>
 			<span class="nav-item disabled">

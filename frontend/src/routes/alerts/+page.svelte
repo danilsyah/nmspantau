@@ -151,7 +151,7 @@
 		</p>
 	</div>
 	<div class="onu-head-actions">
-		<a class="btn ghost" href={resolve('/settings')}>Pengaturan notifikasi</a>
+		<a class="btn ghost" href={resolve('/settings/notifications')}>Pengaturan notifikasi</a>
 		<a class="btn ghost" href={resolve('/devices')}>Kelola perangkat</a>
 	</div>
 </div>
@@ -281,7 +281,7 @@
 				Pastikan collector berjalan dan gateway WhatsApp atau Telegram sudah dikonfigurasi.
 			</p>
 			<div class="empty-actions">
-				<a class="btn primary" href={resolve('/settings')}>Atur notifikasi</a>
+				<a class="btn primary" href={resolve('/settings/notifications')}>Atur notifikasi</a>
 				<a class="btn ghost" href={resolve('/devices')}>Lihat perangkat</a>
 			</div>
 		</div>
