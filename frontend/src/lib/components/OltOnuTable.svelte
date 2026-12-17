@@ -3,7 +3,12 @@
 	import { resolve } from '$app/paths';
 	import { SvelteSet } from 'svelte/reactivity';
 	import TablePagination from '#lib/components/TablePagination.svelte';
-	import { formatDateTime, formatDbm, formatDurationSeconds } from '#lib/format';
+	import {
+		formatDateTime,
+		formatDbm,
+		formatDurationSeconds,
+		formatShortDateTime
+	} from '#lib/format';
 	import {
 		RX_GRADE_THRESHOLDS,
 		rxGrade,
@@ -401,7 +406,7 @@
 						{@const startedAt = resolveStartedAt(item)}
 						<tr>
 							<td class="mono">
-								<span class="chip">PON {item.ponPort || '-'} · #{item.onuNumber}</span>
+								<span class="chip">{item.ponPort || '-'} · #{item.onuNumber}</span>
 								{#if item.distanceM}
 									<div class="onu-sub">{item.distanceM} m</div>
 								{/if}
@@ -410,6 +415,7 @@
 								<td>
 									<a
 										class="device-name"
+										title={item.deviceName ?? `OLT #${item.deviceId}`}
 										href={resolve('/devices/[id]', { id: String(item.deviceId) })}
 									>
 										{item.deviceName ?? `OLT #${item.deviceId}`}
@@ -457,7 +463,9 @@
 								{:else}
 									<div class="onu-name-cell">
 										<div>
-											<strong class="onu-display-name">{item.displayName}</strong>
+											<strong class="onu-display-name" title={item.displayName}>
+												{item.displayName}
+											</strong>
 											{#if item.alias && item.oltName && item.alias !== item.oltName}
 												<div class="onu-sub">OLT: {item.oltName}</div>
 											{:else if !item.alias}
@@ -504,17 +512,22 @@
 									<div class="onu-duration">
 										<span class="duration-up">Up: {formatDurationSeconds(item.uptimeSeconds)}</span>
 										{#if startedAt}
-											<span class="onu-sub">Mulai up: {formatDateTime(startedAt)}</span>
+											<span class="onu-sub" title={formatDateTime(startedAt)}>
+												Mulai: {formatShortDateTime(startedAt)} WIB
+											</span>
 										{/if}
 										{#if item.lastDowntimeSeconds !== null}
-											<span class="onu-sub">
-												Down terakhir: {formatDurationSeconds(item.lastDowntimeSeconds)}{item.lastOfflineAt
-													? ` (${formatDateTime(item.lastOfflineAt)})`
+											<span
+												class="onu-sub"
+												title={item.lastOfflineAt ? formatDateTime(item.lastOfflineAt) : undefined}
+											>
+												Down lalu: {formatDurationSeconds(item.lastDowntimeSeconds)}{item.lastOfflineAt
+													? ` (${formatShortDateTime(item.lastOfflineAt)})`
 													: ''}
 											</span>
 										{:else if item.lastOfflineAt}
-											<span class="onu-sub">
-												Offline terakhir: {formatDateTime(item.lastOfflineAt)}
+											<span class="onu-sub" title={formatDateTime(item.lastOfflineAt)}>
+												Offline lalu: {formatShortDateTime(item.lastOfflineAt)} WIB
 											</span>
 										{/if}
 									</div>
@@ -524,11 +537,13 @@
 											Down: {formatDurationSeconds(item.downtimeSeconds)}
 										</span>
 										{#if startedAt}
-											<span class="onu-sub">Mulai down: {formatDateTime(startedAt)}</span>
+											<span class="onu-sub" title={formatDateTime(startedAt)}>
+												Mulai: {formatShortDateTime(startedAt)} WIB
+											</span>
 										{/if}
 										{#if item.lastOnlineAt}
-											<span class="onu-sub">
-												Online terakhir: {formatDateTime(item.lastOnlineAt)}
+											<span class="onu-sub" title={formatDateTime(item.lastOnlineAt)}>
+												Online lalu: {formatShortDateTime(item.lastOnlineAt)} WIB
 											</span>
 										{/if}
 									</div>

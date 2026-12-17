@@ -4,7 +4,12 @@
 	import { resolve } from '$app/paths';
 	import { SvelteMap } from 'svelte/reactivity';
 	import TablePagination from '#lib/components/TablePagination.svelte';
-	import { formatDateTime, formatDbm, formatDurationSeconds } from '#lib/format';
+	import {
+		formatDateTime,
+		formatDbm,
+		formatDurationSeconds,
+		formatShortDateTime
+	} from '#lib/format';
 	import {
 		anomalyCategoryLabel,
 		anomalySeverityLabel,
@@ -358,12 +363,11 @@
 				<thead>
 					<tr>
 						<th>Indikasi</th>
-						<th>Kategori</th>
 						<th>Perangkat &amp; Subjek</th>
 						<th>Status &amp; Optik</th>
 						<th>Frekuensi</th>
 						<th>Pola Transisi</th>
-						<th>Kejadian Terakhir</th>
+						<th>Terakhir</th>
 					</tr>
 				</thead>
 				<tbody>
@@ -371,21 +375,29 @@
 						{@const grade = item.category === 'onu' ? rxGrade(item.rxPowerDbm) : null}
 						<tr>
 							<td>
-								<div class="anomaly-severity-cell">
-									<span class={`anomaly-badge severity-${item.severity}`}>
-										{anomalySeverityLabel(item.severity)}
-									</span>
-									<span class="onu-sub">{item.reason}</span>
+								<div class="anomaly-severity-cell" title={item.reason}>
+									<div class="anomaly-badges-row">
+										<span class={`anomaly-badge severity-${item.severity}`}>
+											{anomalySeverityLabel(item.severity)}
+										</span>
+										<span class={`chip anomaly-cat cat-${item.category}`}>
+											{anomalyCategoryLabel(item.category)}
+										</span>
+									</div>
+									{#if item.category === 'onu' && item.rxPowerDbm !== undefined && item.rxPowerDbm !== null && item.rxPowerDbm < -27}
+										<span class="onu-sub signal-bad">Redaman Rx lemah</span>
+									{:else if item.avgCycleSeconds && item.avgCycleSeconds > 0}
+										<span class="onu-sub">
+											Jeda rata-rata {formatDurationSeconds(item.avgCycleSeconds)}
+										</span>
+									{/if}
 								</div>
 							</td>
 							<td>
-								<span class={`chip anomaly-cat cat-${item.category}`}>
-									{anomalyCategoryLabel(item.category)}
-								</span>
-							</td>
-							<td>
 								<div class="device-cell">
-									<strong class="onu-display-name">{item.subjectName}</strong>
+									<strong class="onu-display-name" title={item.subjectName}>
+										{item.subjectName}
+									</strong>
 									<div class="anomaly-meta">
 										<a
 											class="link small-link"
@@ -409,12 +421,12 @@
 									<span class={`status ${statusBadgeClass(item.currentStatus)}`}>
 										{statusText(item.currentStatus)}
 									</span>
-									{#if item.category === 'onu' && (item.rxPowerDbm !== undefined && item.rxPowerDbm !== null)}
+									{#if item.category === 'onu' && item.rxPowerDbm !== undefined && item.rxPowerDbm !== null}
 										<span class="onu-sub mono">
-											Rx {formatDbm(item.rxPowerDbm)}
-											{#if item.txPowerDbm !== undefined && item.txPowerDbm !== null}
-												· Tx {formatDbm(item.txPowerDbm)}
-											{/if}
+											Rx {formatDbm(item.rxPowerDbm)}{item.txPowerDbm !== undefined &&
+											item.txPowerDbm !== null
+												? ` · Tx ${formatDbm(item.txPowerDbm)}`
+												: ''}
 										</span>
 										{#if grade}
 											<span class={`rx-grade grade-${grade.toLowerCase()}`}>
@@ -430,11 +442,7 @@
 									<span class="onu-sub">
 										{item.offlineCount}× putus · {item.onlineCount}× pulih
 									</span>
-									<span class="onu-sub">
-										{item.flapsPerHour}/jam{item.avgCycleSeconds && item.avgCycleSeconds > 0
-											? ` · tiap ${formatDurationSeconds(item.avgCycleSeconds)}`
-											: ''}
-									</span>
+									<span class="onu-sub">{item.flapsPerHour}/jam</span>
 								</div>
 							</td>
 							<td>
@@ -452,7 +460,7 @@
 									</div>
 									{#if item.recentTransitions.length > 0}
 										<details class="alert-payload">
-											<summary>Lihat {item.recentTransitions.length} riwayat</summary>
+											<summary>Riwayat ({item.recentTransitions.length})</summary>
 											<ul class="flap-history">
 												{#each [...item.recentTransitions].reverse() as tr, idx (`${tr.at}-rev-${idx}`)}
 													<li>
@@ -468,8 +476,12 @@
 							</td>
 							<td class="mono">
 								<div class="onu-duration">
-									<span>{formatDateTime(item.lastEventAt)}</span>
-									<span class="onu-sub">Awal: {formatDateTime(item.firstEventAt)}</span>
+									<span title={formatDateTime(item.lastEventAt)}>
+										{formatShortDateTime(item.lastEventAt)} WIB
+									</span>
+									<span class="onu-sub" title={formatDateTime(item.firstEventAt)}>
+										Awal: {formatShortDateTime(item.firstEventAt)}
+									</span>
 								</div>
 							</td>
 						</tr>

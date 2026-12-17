@@ -4,6 +4,15 @@ const dateTimeFormatter = new Intl.DateTimeFormat('id-ID', {
 	timeZone: 'Asia/Jakarta'
 });
 
+const shortDateTimeFormatter = new Intl.DateTimeFormat('id-ID', {
+	day: '2-digit',
+	month: 'short',
+	hour: '2-digit',
+	minute: '2-digit',
+	hour12: false,
+	timeZone: 'Asia/Jakarta'
+});
+
 const clockFormatter = new Intl.DateTimeFormat('id-ID', {
 	hour: '2-digit',
 	minute: '2-digit',
@@ -22,6 +31,20 @@ export function formatDateTime(value: string | null | undefined): string {
 	}
 
 	return `${dateTimeFormatter.format(date)} WIB`;
+}
+
+/** Menampilkan tanggal & jam ringkas dalam WIB (mis. 15 Des, 06.41). */
+export function formatShortDateTime(value: string | null | undefined): string {
+	if (!value) {
+		return '—';
+	}
+
+	const date = new Date(value);
+	if (Number.isNaN(date.getTime())) {
+		return '—';
+	}
+
+	return shortDateTimeFormatter.format(date);
 }
 
 /** Menampilkan jam dalam WIB (mis. 14:32 WIB). */

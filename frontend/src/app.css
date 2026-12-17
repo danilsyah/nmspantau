@@ -308,9 +308,10 @@ p {
 }
 
 .content {
+	min-width: 0;
 	width: 100%;
-	max-width: 1320px;
-	padding: 38px clamp(20px, 4vw, 50px) 72px;
+	max-width: 1440px;
+	padding: 32px clamp(16px, 2.8vw, 36px) 64px;
 }
 
 /* ---------- Page header ---------- */
@@ -709,6 +710,8 @@ h1 {
 /* ---------- Card & table ---------- */
 
 .card {
+	min-width: 0;
+	max-width: 100%;
 	overflow: hidden;
 	border: 1px solid var(--border);
 	border-radius: var(--radius-lg);
@@ -802,23 +805,36 @@ h1 {
 }
 
 .table-wrap {
+	width: 100%;
+	max-width: 100%;
 	overflow-x: auto;
 	-webkit-overflow-scrolling: touch;
+	scrollbar-width: thin;
+	scrollbar-color: #cbd5e1 transparent;
+}
+
+.table-wrap::-webkit-scrollbar {
+	height: 6px;
+}
+
+.table-wrap::-webkit-scrollbar-thumb {
+	background: #cbd5e1;
+	border-radius: 999px;
 }
 
 table {
 	width: 100%;
-	min-width: 780px;
+	min-width: 0;
 	border-collapse: collapse;
 }
 
 thead th {
-	padding: 12px 22px;
+	padding: 10px 14px;
 	border-bottom: 1px solid var(--border);
 	background: var(--surface-muted);
 	font-size: 10.5px;
 	font-weight: 700;
-	letter-spacing: 0.08em;
+	letter-spacing: 0.06em;
 	text-align: left;
 	text-transform: uppercase;
 	white-space: nowrap;
@@ -826,8 +842,9 @@ thead th {
 }
 
 tbody td {
-	padding: 14px 22px;
+	padding: 11px 14px;
 	border-bottom: 1px solid #eef2f7;
+	font-size: 13px;
 	vertical-align: middle;
 	white-space: nowrap;
 }
@@ -844,10 +861,16 @@ tbody tr:hover {
 	display: flex;
 	flex-direction: column;
 	gap: 1px;
+	min-width: 0;
 }
 
 .device-name {
+	display: inline-block;
+	max-width: 185px;
+	overflow: hidden;
+	text-overflow: ellipsis;
 	font-weight: 600;
+	white-space: nowrap;
 }
 
 .device-name:hover {
@@ -856,23 +879,24 @@ tbody tr:hover {
 
 .device-ip {
 	font-family: var(--font-mono);
-	font-size: 12px;
+	font-size: 11.5px;
 	color: var(--muted);
 }
 
 .mono {
 	font-family: var(--font-mono);
-	font-size: 12.5px;
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
 }
 
 .chip {
 	display: inline-flex;
 	align-items: center;
-	padding: 3px 9px;
+	padding: 2px 8px;
 	border: 1px solid var(--border);
 	border-radius: 999px;
 	background: var(--surface-muted);
-	font-size: 12px;
+	font-size: 11.5px;
 	font-weight: 600;
 	white-space: nowrap;
 	color: #475569;
@@ -881,10 +905,10 @@ tbody tr:hover {
 .status {
 	display: inline-flex;
 	align-items: center;
-	gap: 6px;
-	padding: 4px 10px;
+	gap: 5px;
+	padding: 3px 9px;
 	border-radius: 999px;
-	font-size: 12px;
+	font-size: 11.5px;
 	font-weight: 600;
 	white-space: nowrap;
 }
@@ -978,7 +1002,7 @@ tbody tr:hover {
 }
 
 .recent-table {
-	min-width: 640px;
+	min-width: 0;
 }
 
 /* ---------- Detail page ---------- */
@@ -1009,6 +1033,10 @@ tbody tr:hover {
 	grid-template-columns: minmax(0, 1.45fr) minmax(280px, 0.55fr);
 	gap: 20px;
 	align-items: start;
+}
+
+.detail-grid > * {
+	min-width: 0;
 }
 
 .meta-card {
@@ -1609,7 +1637,7 @@ tbody tr:hover {
 }
 
 .onu-table {
-	min-width: 1040px;
+	min-width: 0;
 }
 
 .sort-button {
@@ -1653,12 +1681,16 @@ tbody tr:hover {
 
 .onu-display-name {
 	display: block;
+	max-width: 190px;
+	overflow: hidden;
+	text-overflow: ellipsis;
 	font-weight: 600;
+	white-space: nowrap;
 }
 
 .onu-sub {
 	margin-top: 2px;
-	font-size: 11.5px;
+	font-size: 11px;
 	color: var(--muted);
 }
 
@@ -1750,20 +1782,19 @@ tbody tr:hover {
 /* ---------- Alert notifications ---------- */
 
 .alert-table {
-	min-width: 1120px;
+	min-width: 0;
 }
 
 .alert-channels {
 	display: flex;
 	flex-direction: column;
-	gap: 8px;
+	gap: 5px;
 }
 
 .alert-wa {
 	display: flex;
-	flex-direction: column;
-	align-items: flex-start;
-	gap: 3px;
+	align-items: center;
+	gap: 6px;
 }
 
 .alert-wa .device-ip {
@@ -2111,7 +2142,7 @@ tbody tr:hover {
 }
 
 .anomaly-table {
-	min-width: 1120px;
+	min-width: 0;
 }
 
 .anomaly-severity-cell,
@@ -2122,6 +2153,12 @@ tbody tr:hover {
 	flex-direction: column;
 	align-items: flex-start;
 	gap: 4px;
+}
+
+.anomaly-badges-row {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
 }
 
 .anomaly-meta {

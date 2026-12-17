@@ -3,7 +3,7 @@
 	import { refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import TablePagination from '#lib/components/TablePagination.svelte';
-	import { formatDateTime } from '#lib/format';
+	import { formatDateTime, formatShortDateTime } from '#lib/format';
 	import {
 		alertSourceLabel,
 		alertStatusLabel,
@@ -308,11 +308,14 @@
 				<tbody>
 					{#each paginatedAlerts as alert (alert.id)}
 						<tr>
-							<td class="mono">{formatDateTime(alert.createdAt)}</td>
+							<td class="mono" title={formatDateTime(alert.createdAt)}>
+								{formatShortDateTime(alert.createdAt)} WIB
+							</td>
 							<td>
 								<div class="device-cell">
 									<a
 										class="device-name"
+										title={alert.deviceName || `Perangkat #${alert.deviceId}`}
 										href={resolve('/devices/[id]', { id: String(alert.deviceId) })}
 									>
 										{alert.deviceName || `Perangkat #${alert.deviceId}`}
@@ -322,9 +325,9 @@
 							<td><span class="chip">{alertSourceLabel(alert.source)}</span></td>
 							<td>
 								<div class="device-cell">
-									<span class="device-name">{alert.subjectName}</span>
+									<span class="device-name" title={alert.subjectName}>{alert.subjectName}</span>
 									{#if alert.subjectKey && alert.subjectKey !== alert.subjectName}
-										<span class="device-ip">{alert.subjectKey}</span>
+										<span class="device-ip" title={alert.subjectKey}>{alert.subjectKey}</span>
 									{/if}
 								</div>
 							</td>
@@ -338,7 +341,9 @@
 											WA: {channelDeliveryLabel(alert.sentToWa, alert.error)}
 										</span>
 										{#if alert.sentAt}
-											<span class="device-ip">{formatDateTime(alert.sentAt)}</span>
+											<span class="device-ip" title={formatDateTime(alert.sentAt)}>
+												{formatShortDateTime(alert.sentAt)}
+											</span>
 										{:else if alert.error}
 											<span class="device-ip alert-error" title={alert.error}>{alert.error}</span>
 										{/if}
@@ -350,7 +355,9 @@
 											TG: {channelDeliveryLabel(alert.sentToTelegram, alert.telegramError)}
 										</span>
 										{#if alert.telegramSentAt}
-											<span class="device-ip">{formatDateTime(alert.telegramSentAt)}</span>
+											<span class="device-ip" title={formatDateTime(alert.telegramSentAt)}>
+												{formatShortDateTime(alert.telegramSentAt)}
+											</span>
 										{:else if alert.telegramError}
 											<span class="device-ip alert-error" title={alert.telegramError}>
 												{alert.telegramError}
