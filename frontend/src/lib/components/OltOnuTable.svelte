@@ -2,7 +2,7 @@
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { SvelteSet } from 'svelte/reactivity';
-	import { formatClock, formatDateTime, formatDbm, formatDurationSeconds } from '#lib/format';
+	import { formatDateTime, formatDbm, formatDurationSeconds } from '#lib/format';
 	import {
 		RX_GRADE_THRESHOLDS,
 		rxGrade,
@@ -59,6 +59,27 @@
 		}
 		return [...set].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 	});
+
+	function resolveStartedAt(item: OnuRow): string | null {
+		if (item.status === 'online') {
+			const recorded = item.statusChangedAt ?? item.lastOnlineAt;
+			if (item.uptimeSeconds !== null && item.uptimeSeconds !== undefined) {
+				const refMs = item.lastPolledAt ? Date.parse(item.lastPolledAt) : Date.now();
+				if (!Number.isNaN(refMs)) {
+					const derivedMs = refMs - item.uptimeSeconds * 1000;
+					const recordedMs = recorded ? Date.parse(recorded) : Number.NaN;
+					if (Number.isNaN(recordedMs) || Math.abs(derivedMs - recordedMs) > 120_000) {
+						return new Date(derivedMs).toISOString();
+					}
+				}
+			}
+			return recorded;
+		}
+		if (item.status === 'offline') {
+			return item.statusChangedAt ?? item.lastOfflineAt;
+		}
+		return null;
+	}
 
 	// Grade hanya dihitung untuk ONU online yang memiliki pembacaan daya Rx.
 	function gradeOf(item: OnuRow): RxGrade | null {
@@ -363,12 +384,7 @@
 				<tbody>
 					{#each sortedOnus as item (item.id)}
 						{@const grade = gradeOf(item)}
-						{@const startedAt =
-							item.status === 'online'
-								? (item.statusChangedAt ?? item.lastOnlineAt)
-								: item.status === 'offline'
-									? (item.statusChangedAt ?? item.lastOfflineAt)
-									: null}
+						{@const startedAt = resolveStartedAt(item)}
 						<tr>
 							<td class="mono">
 								<span class="chip">PON {item.ponPort || '-'} · #{item.onuNumber}</span>
@@ -474,17 +490,16 @@
 									<div class="onu-duration">
 										<span class="duration-up">Up: {formatDurationSeconds(item.uptimeSeconds)}</span>
 										{#if startedAt}
-											<span class="onu-sub" title={formatDateTime(startedAt)}>
-												Mulai up: {formatClock(startedAt)}
-											</span>
+											<span class="onu-sub">Mulai up: {formatDateTime(startedAt)}</span>
 										{/if}
 										{#if item.lastDowntimeSeconds !== null}
 											<span class="onu-sub">
-												Down terakhir: {formatDurationSeconds(item.lastDowntimeSeconds)}
+												Down terakhir: {formatDurationSeconds(item.lastDowntimeSeconds)}{#if item.lastOfflineAt}
+													({formatDateTime(item.lastOfflineAt)}){/if}
 											</span>
 										{:else if item.lastOfflineAt}
-											<span class="onu-sub" title={formatDateTime(item.lastOfflineAt)}>
-												Offline terakhir: {formatClock(item.lastOfflineAt)}
+											<span class="onu-sub">
+												Offline terakhir: {formatDateTime(item.lastOfflineAt)}
 											</span>
 										{/if}
 									</div>
@@ -494,13 +509,11 @@
 											Down: {formatDurationSeconds(item.downtimeSeconds)}
 										</span>
 										{#if startedAt}
-											<span class="onu-sub" title={formatDateTime(startedAt)}>
-												Mulai down: {formatClock(startedAt)}
-											</span>
+											<span class="onu-sub">Mulai down: {formatDateTime(startedAt)}</span>
 										{/if}
 										{#if item.lastOnlineAt}
-											<span class="onu-sub" title={formatDateTime(item.lastOnlineAt)}>
-												Online terakhir: {formatClock(item.lastOnlineAt)}
+											<span class="onu-sub">
+												Online terakhir: {formatDateTime(item.lastOnlineAt)}
 											</span>
 										{/if}
 									</div>
