@@ -1983,6 +1983,15 @@ tbody tr:hover {
 	border-left: 3px solid var(--warning);
 }
 
+.status.anomaly {
+	background: var(--warning-soft);
+	color: var(--warning);
+}
+
+.status.anomaly::before {
+	background: var(--warning);
+}
+
 .anomaly-table {
 	min-width: 1120px;
 }

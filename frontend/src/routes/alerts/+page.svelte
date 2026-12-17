@@ -108,12 +108,14 @@
 	const sourceFilters: { value: 'all' | AlertSource; label: string }[] = [
 		{ value: 'all', label: 'Semua sumber' },
 		{ value: 'onu', label: 'ONU' },
-		{ value: 'interface', label: 'Interface' }
+		{ value: 'interface', label: 'Interface' },
+		{ value: 'anomaly', label: 'Anomali' }
 	];
 	const statusFilters: { value: 'all' | AlertStatus; label: string }[] = [
 		{ value: 'all', label: 'Semua status' },
 		{ value: 'online', label: 'Online' },
-		{ value: 'offline', label: 'Offline' }
+		{ value: 'offline', label: 'Offline' },
+		{ value: 'anomaly', label: 'Anomali' }
 	];
 
 	function channelDeliveryLabel(sent: boolean, err?: string): string {
@@ -144,8 +146,8 @@
 		<p class="eyebrow">Modul sistem</p>
 		<h1>Notifikasi</h1>
 		<p class="muted">
-			Riwayat perubahan status ONU dan interface yang terdeteksi collector, beserta hasil pengiriman
-			ke WhatsApp dan Telegram.
+			Riwayat perubahan status ONU, interface, dan deteksi anomali (flapping/intermittent) yang
+			terdeteksi collector, beserta hasil pengiriman ke WhatsApp dan Telegram.
 		</p>
 	</div>
 	<div class="onu-head-actions">

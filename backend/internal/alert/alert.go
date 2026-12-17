@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"nmsjaringanku/backend/internal/anomaly"
 	"nmsjaringanku/backend/internal/appsettings"
 )
 
@@ -16,11 +17,12 @@ type SourceType string
 const (
 	SourceONU       SourceType = "onu"
 	SourceInterface SourceType = "interface"
+	SourceAnomaly   SourceType = "anomaly"
 )
 
 func (s SourceType) Valid() bool {
 	switch s {
-	case SourceONU, SourceInterface:
+	case SourceONU, SourceInterface, SourceAnomaly:
 		return true
 	default:
 		return false
@@ -32,11 +34,12 @@ type Status string
 const (
 	StatusOnline  Status = "online"
 	StatusOffline Status = "offline"
+	StatusAnomaly Status = "anomaly"
 )
 
 func (s Status) Valid() bool {
 	switch s {
-	case StatusOnline, StatusOffline:
+	case StatusOnline, StatusOffline, StatusAnomaly:
 		return true
 	default:
 		return false
@@ -135,6 +138,88 @@ func formatDBm(value *float64) string {
 		return "-"
 	}
 	return fmt.Sprintf("%.2f dBm", *value)
+}
+
+// BuildAnomalyMessageWithBrand renders a notification body for a detected
+// flapping or intermittent PPPoE, ONU, or interface anomaly.
+func BuildAnomalyMessageWithBrand(item anomaly.Item, window anomaly.Window, brand string, at time.Time) string {
+	brand = strings.TrimSpace(brand)
+	if brand == "" {
+		brand = appsettings.DefaultBrandName
+	}
+
+	severityLabel := "Tidak Stabil"
+	switch item.Severity {
+	case anomaly.SeverityFlapping:
+		severityLabel = "Flapping"
+	case anomaly.SeverityIntermittent:
+		severityLabel = "Intermittent"
+	}
+
+	categoryLabel := "Interface"
+	switch item.Category {
+	case anomaly.CategoryPPPoE:
+		categoryLabel = "PPPoE"
+	case anomaly.CategoryONU:
+		categoryLabel = "ONU"
+	}
+
+	subjectLine := item.SubjectName
+	if item.Category == anomaly.CategoryONU && strings.TrimSpace(item.PONPort) != "" &&
+		!strings.Contains(strings.ToLower(subjectLine), strings.ToLower(item.PONPort)) {
+		subjectLine = fmt.Sprintf("%s (PON %s)", subjectLine, item.PONPort)
+	}
+
+	statusLabel := "Tidak diketahui"
+	switch item.CurrentStatus {
+	case "online":
+		statusLabel = "Online"
+	case "offline":
+		statusLabel = "Offline"
+	}
+
+	local := at.In(jakarta)
+	timestamp := fmt.Sprintf(
+		"%02d %s %d %02d.%02d WIB",
+		local.Day(), monthNames[local.Month()-1], local.Year(), local.Hour(), local.Minute(),
+	)
+
+	lines := []string{
+		fmt.Sprintf("[%s] Anomali %s · %s", brand, severityLabel, categoryLabel),
+		fmt.Sprintf("Perangkat: %s", item.DeviceName),
+		fmt.Sprintf("Subjek: %s", subjectLine),
+	}
+	if id := strings.TrimSpace(item.Identifier); id != "" {
+		switch item.Category {
+		case anomaly.CategoryONU:
+			lines = append(lines, fmt.Sprintf("MAC Address: %s", strings.ToUpper(id)))
+		case anomaly.CategoryPPPoE:
+			lines = append(lines, fmt.Sprintf("Caller ID: %s", id))
+		}
+	}
+	lines = append(lines, fmt.Sprintf("Status saat ini: %s", statusLabel))
+	if item.Category == anomaly.CategoryONU && (item.RxPowerDBm != nil || item.TxPowerDBm != nil) {
+		lines = append(lines, fmt.Sprintf("Redaman: Rx %s | Tx %s", formatDBm(item.RxPowerDBm), formatDBm(item.TxPowerDBm)))
+	}
+	lines = append(lines,
+		fmt.Sprintf("Indikasi: %s", item.Reason),
+		fmt.Sprintf("Rentang pantau: %s", anomalyWindowLabel(window)),
+		fmt.Sprintf("Waktu: %s", timestamp),
+	)
+	return strings.Join(lines, "\n")
+}
+
+func anomalyWindowLabel(window anomaly.Window) string {
+	switch window {
+	case anomaly.Window1h:
+		return "1 jam terakhir"
+	case anomaly.Window6h:
+		return "6 jam terakhir"
+	case anomaly.Window7d:
+		return "7 hari terakhir"
+	default:
+		return "24 jam terakhir"
+	}
 }
 
 func metricType(source SourceType) string {

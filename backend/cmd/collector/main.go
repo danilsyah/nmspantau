@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"nmsjaringanku/backend/internal/alert"
+	"nmsjaringanku/backend/internal/anomaly"
 	"nmsjaringanku/backend/internal/appsettings"
 	"nmsjaringanku/backend/internal/collector"
 	"nmsjaringanku/backend/internal/config"
@@ -88,30 +89,49 @@ func run(logger *slog.Logger) error {
 	go pingWorker.Run(ctx)
 
 	appSettingsStore := appsettings.NewMySQLStore(db)
+	alertStore := alert.NewMySQLStore(db)
+	waNotifier := alert.NewWANotifier(
+		wagateway.NewMySQLStore(db),
+		cfg.AlertWAURL,
+		cfg.AlertWAToken,
+		cfg.AlertWANumbers,
+		8*time.Second,
+	).WithBrand(appSettingsStore)
+	tgNotifier := alert.NewTelegramNotifier(
+		tggateway.NewMySQLStore(db),
+		cfg.AlertTGURL,
+		cfg.AlertTGToken,
+		cfg.AlertTGChatID,
+		8*time.Second,
+	).WithBrand(appSettingsStore)
+
 	alertWorker := alert.NewWorker(
 		alert.NewMySQLSource(db),
-		alert.NewMySQLStore(db),
-		alert.NewWANotifier(
-			wagateway.NewMySQLStore(db),
-			cfg.AlertWAURL,
-			cfg.AlertWAToken,
-			cfg.AlertWANumbers,
-			8*time.Second,
-		).WithBrand(appSettingsStore),
+		alertStore,
+		waNotifier,
 		logger,
 		alert.WorkerOptions{
-			Interval: cfg.AlertInterval,
-			TelegramNotifier: alert.NewTelegramNotifier(
-				tggateway.NewMySQLStore(db),
-				cfg.AlertTGURL,
-				cfg.AlertTGToken,
-				cfg.AlertTGChatID,
-				8*time.Second,
-			).WithBrand(appSettingsStore),
-			BrandReader: appSettingsStore,
+			Interval:         cfg.AlertInterval,
+			TelegramNotifier: tgNotifier,
+			BrandReader:      appSettingsStore,
 		},
 	)
 	go alertWorker.Run(ctx)
+
+	anomalyWorker := alert.NewAnomalyWorker(
+		anomaly.NewMySQLStore(db),
+		alertStore,
+		waNotifier,
+		logger,
+		alert.AnomalyWorkerOptions{
+			Interval:         time.Minute,
+			Window:           anomaly.Window6h,
+			Cooldown:         time.Hour,
+			TelegramNotifier: tgNotifier,
+			BrandReader:      appSettingsStore,
+		},
+	)
+	go anomalyWorker.Run(ctx)
 
 	worker.Run(ctx)
 

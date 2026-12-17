@@ -162,6 +162,39 @@ func (s *MySQLStore) List(ctx context.Context, filter Filter) ([]Event, error) {
 	return items, nil
 }
 
+// LatestAnomalyAlerts returns the most recent anomaly alert timestamp keyed by
+// "<deviceID>:<category>:<subjectKey>" within the requested lookback window.
+func (s *MySQLStore) LatestAnomalyAlerts(ctx context.Context, since time.Time) (map[string]time.Time, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT device_id, subject_key, MAX(created_at)
+		 FROM alerts_log
+		 WHERE subject_type = 'anomaly' AND created_at >= ?
+		 GROUP BY device_id, subject_key`,
+		since.UTC(),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list latest anomaly alerts: %w", err)
+	}
+	defer rows.Close()
+
+	result := make(map[string]time.Time)
+	for rows.Next() {
+		var (
+			deviceID   int64
+			subjectKey string
+			createdAt  time.Time
+		)
+		if err := rows.Scan(&deviceID, &subjectKey, &createdAt); err != nil {
+			return nil, fmt.Errorf("scan latest anomaly alert: %w", err)
+		}
+		result[fmt.Sprintf("%d:%s", deviceID, subjectKey)] = createdAt.UTC()
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate latest anomaly alerts: %w", err)
+	}
+	return result, nil
+}
+
 func boolToTinyInt(v bool) int {
 	if v {
 		return 1

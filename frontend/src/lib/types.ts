@@ -119,8 +119,8 @@ export function pingStatusLabel(value: PingStatus): string {
 	return PING_STATUS_LABELS[value] ?? value;
 }
 
-export type AlertSource = 'onu' | 'interface';
-export type AlertStatus = 'online' | 'offline';
+export type AlertSource = 'onu' | 'interface' | 'anomaly';
+export type AlertStatus = 'online' | 'offline' | 'anomaly';
 
 export interface AlertEvent {
 	id: number;
@@ -142,12 +142,14 @@ export interface AlertEvent {
 
 export const ALERT_SOURCE_LABELS: Record<AlertSource, string> = {
 	onu: 'ONU',
-	interface: 'Interface'
+	interface: 'Interface',
+	anomaly: 'Anomali'
 };
 
 export const ALERT_STATUS_LABELS: Record<AlertStatus, string> = {
 	online: 'Online',
-	offline: 'Offline'
+	offline: 'Offline',
+	anomaly: 'Anomali'
 };
 
 export function alertSourceLabel(value: AlertSource): string {

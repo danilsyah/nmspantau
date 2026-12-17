@@ -43,7 +43,7 @@ func (s *Server) listAlerts(c *gin.Context) {
 		filter.Source = alert.SourceType(raw)
 		if !filter.Source.Valid() {
 			writeError(c, http.StatusBadRequest, "invalid_source", "Sumber alert tidak valid.", map[string]string{
-				"source": "Gunakan onu atau interface.",
+				"source": "Gunakan onu, interface, atau anomaly.",
 			})
 			return
 		}
@@ -53,7 +53,7 @@ func (s *Server) listAlerts(c *gin.Context) {
 		filter.Status = alert.Status(raw)
 		if !filter.Status.Valid() {
 			writeError(c, http.StatusBadRequest, "invalid_status", "Status alert tidak valid.", map[string]string{
-				"status": "Gunakan online atau offline.",
+				"status": "Gunakan online, offline, atau anomaly.",
 			})
 			return
 		}
