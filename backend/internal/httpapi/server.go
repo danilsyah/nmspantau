@@ -213,6 +213,7 @@ func (s *Server) Router() http.Handler {
 	v1.GET("/metrics/traffic", s.authorize(rbac.PermissionDashboardView), s.listTraffic)
 	v1.GET("/alerts", s.authorize(rbac.PermissionAlertsView), s.listAlerts)
 	v1.GET("/anomalies", s.authorize(rbac.PermissionAnomaliesView), s.listAnomalies)
+	v1.GET("/settings/app-name", s.getAppName)
 	v1.GET("/settings/branding", s.authorize(rbac.PermissionSettingsView), s.getBrandingSettings)
 	v1.PUT("/settings/branding", s.authorize(rbac.PermissionSettingsMgmt), s.updateBrandingSettings)
 	v1.GET("/settings/whatsapp", s.authorize(rbac.PermissionSettingsView), s.getWhatsAppSettings)

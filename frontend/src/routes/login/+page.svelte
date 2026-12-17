@@ -9,7 +9,7 @@
 </script>
 
 <svelte:head>
-	<title>Masuk · Jaringanku NMS</title>
+	<title>Masuk · {data.appName} NMS</title>
 </svelte:head>
 
 <div class="login-page">
@@ -31,7 +31,7 @@
 				</svg>
 			</span>
 			<span>
-				<span class="brand-name">Jaringanku</span>
+				<span class="brand-name">{data.appName}</span>
 				<span class="login-brand-sub">Network Monitoring System</span>
 			</span>
 		</div>

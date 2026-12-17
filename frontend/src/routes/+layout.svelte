@@ -66,6 +66,7 @@
 
 <svelte:head>
 	<link rel="icon" href={favicon} />
+	<title>{data.appName} NMS</title>
 </svelte:head>
 
 {#if isLogin}
@@ -94,7 +95,7 @@
 				<path d="M4 7h16M4 12h16M4 17h16" stroke-linecap="round" />
 			</svg>
 		</button>
-		<span class="mobile-brand">Jaringanku</span>
+		<span class="mobile-brand">{data.appName}</span>
 		{#if data.user}
 			<span class="mobile-avatar" aria-hidden="true">{initials}</span>
 		{/if}
@@ -129,7 +130,7 @@
 						</svg>
 					</span>
 					<span>
-						<span class="brand-name">Jaringanku</span>
+						<span class="brand-name">{data.appName}</span>
 						<span class="brand-sub">Network Monitor</span>
 					</span>
 				</a>

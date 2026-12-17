@@ -138,7 +138,7 @@
 </script>
 
 <svelte:head>
-	<title>Notifikasi · Jaringanku NMS</title>
+	<title>Notifikasi · {data.appName} NMS</title>
 </svelte:head>
 
 <div class="page-header">

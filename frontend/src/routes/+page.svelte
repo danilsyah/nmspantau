@@ -145,7 +145,7 @@
 </script>
 
 <svelte:head>
-	<title>Dashboard · Jaringanku NMS</title>
+	<title>Dashboard · {data.appName} NMS</title>
 </svelte:head>
 
 <div class="page-header">

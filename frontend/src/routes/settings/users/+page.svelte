@@ -59,7 +59,7 @@
 </script>
 
 <svelte:head>
-	<title>Manajemen Pengguna · Jaringanku NMS</title>
+	<title>Manajemen Pengguna · {data.appName} NMS</title>
 </svelte:head>
 
 <div class="page-header">

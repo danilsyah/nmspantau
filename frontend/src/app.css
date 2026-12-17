@@ -2019,6 +2019,37 @@ tbody tr:hover {
 	color: var(--text);
 }
 
+.app-name-preview {
+	display: grid;
+	gap: 8px;
+}
+
+.app-name-preview-label {
+	font-size: 11px;
+	font-weight: 700;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: var(--muted);
+}
+
+.app-name-preview-card {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	width: fit-content;
+	max-width: 100%;
+	padding: 10px 14px;
+	border-radius: 12px;
+	background: var(--sidebar);
+}
+
+.app-name-preview-card .brand-name {
+	max-width: 240px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
 .settings-summary {
 	display: grid;
 	grid-template-columns: repeat(3, minmax(0, 1fr));

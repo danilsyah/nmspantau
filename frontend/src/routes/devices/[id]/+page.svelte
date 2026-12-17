@@ -70,7 +70,7 @@
 </script>
 
 <svelte:head>
-	<title>{device.name} · Jaringanku NMS</title>
+	<title>{device.name} · {data.appName} NMS</title>
 </svelte:head>
 
 <a class="back-link" href={resolve('/devices')}>

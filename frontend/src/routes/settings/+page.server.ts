@@ -8,18 +8,22 @@ import {
 	saveBrandingSettings
 } from '#lib/server/api';
 
-type BrandingFormState = {
+type SettingsFormState = {
 	success: string;
 	error: string;
-	fields: Record<string, string>;
+	appFields: Record<string, string>;
+	brandFields: Record<string, string>;
+	appName: string;
 	brandName: string;
 };
 
-function formState(partial: Partial<BrandingFormState> = {}): BrandingFormState {
+function formState(partial: Partial<SettingsFormState> = {}): SettingsFormState {
 	return {
 		success: '',
 		error: '',
-		fields: {},
+		appFields: {},
+		brandFields: {},
+		appName: '',
 		brandName: '',
 		...partial
 	};
@@ -56,6 +60,28 @@ export const load: PageServerLoad = async () => {
 };
 
 export const actions: Actions = {
+	saveAppName: async ({ request }) => {
+		const form = await request.formData();
+		const appName = text(form, 'appName');
+
+		try {
+			const settings = await saveBrandingSettings({ appName });
+			return formState({
+				success: `Nama aplikasi diperbarui menjadi "${settings.appName}".`,
+				appName: settings.appName,
+				brandName: settings.brandName
+			});
+		} catch (err) {
+			if (err instanceof ApiError) {
+				const status = err.status >= 400 && err.status < 500 ? err.status : 502;
+				return fail(status, formState({ error: err.message, appFields: err.fields, appName }));
+			}
+
+			console.error('Gagal menyimpan nama aplikasi:', err);
+			return fail(502, formState({ error: 'API tidak dapat dihubungi. Coba lagi.', appName }));
+		}
+	},
+
 	saveBranding: async ({ request }) => {
 		const form = await request.formData();
 		const brandName = text(form, 'brandName');
@@ -64,22 +90,17 @@ export const actions: Actions = {
 			const branding = await saveBrandingSettings({ brandName });
 			return formState({
 				success: `Nama brand WiFi diperbarui menjadi "${branding.brandName}".`,
+				appName: branding.appName,
 				brandName: branding.brandName
 			});
 		} catch (err) {
 			if (err instanceof ApiError) {
 				const status = err.status >= 400 && err.status < 500 ? err.status : 502;
-				return fail(status, formState({ error: err.message, fields: err.fields, brandName }));
+				return fail(status, formState({ error: err.message, brandFields: err.fields, brandName }));
 			}
 
 			console.error('Gagal menyimpan nama brand WiFi:', err);
-			return fail(
-				502,
-				formState({
-					error: 'API tidak dapat dihubungi. Coba lagi.',
-					brandName
-				})
-			);
+			return fail(502, formState({ error: 'API tidak dapat dihubungi. Coba lagi.', brandName }));
 		}
 	}
 };

@@ -191,12 +191,14 @@ export interface TelegramSettingsInput {
 }
 
 export interface BrandingSettings {
+	appName: string;
 	brandName: string;
 	updatedAt: string | null;
 }
 
 export interface BrandingSettingsInput {
-	brandName: string;
+	appName?: string;
+	brandName?: string;
 }
 
 export interface OltOnu {

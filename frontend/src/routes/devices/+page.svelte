@@ -51,7 +51,7 @@
 </script>
 
 <svelte:head>
-	<title>Perangkat · Jaringanku NMS</title>
+	<title>Perangkat · {data.appName} NMS</title>
 </svelte:head>
 
 <div class="page-header">

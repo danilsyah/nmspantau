@@ -10,7 +10,9 @@ declare global {
 			permissions: string[];
 			sessionToken: string;
 		}
-		// interface PageData {}
+		interface PageData {
+			appName: string;
+		}
 		// interface PageState {}
 		// interface Platform {}
 	}

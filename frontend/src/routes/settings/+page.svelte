@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { formatDateTime } from '#lib/format';
 	import type { ActionData, PageData } from './$types';
@@ -8,11 +9,19 @@
 	const branding = $derived(data.branding);
 	const whatsapp = $derived(data.whatsapp);
 	const telegram = $derived(data.telegram);
+	let appNameDraft = $derived(form?.appName || branding?.appName || 'Jaringanku');
 	let brandDraft = $derived(form?.brandName || branding?.brandName || 'RT/RWNet');
 
-	function channelBadgeLabel(
-		settings: { enabled: boolean; active: boolean } | null
-	): string {
+	let handledSuccess = '';
+	$effect(() => {
+		const message = form?.success ?? '';
+		if (message && message !== handledSuccess) {
+			handledSuccess = message;
+			void invalidateAll();
+		}
+	});
+
+	function channelBadgeLabel(settings: { enabled: boolean; active: boolean } | null): string {
 		if (!settings) return 'Belum aktif';
 		if (settings.enabled) return 'Aktif';
 		if (!settings.active) return 'Nonaktif';
@@ -25,12 +34,14 @@
 		return settings?.enabled ? 'online' : 'unknown';
 	}
 
-	const brandFields = $derived(form?.fields ?? {});
+	const appFields = $derived(form?.appFields ?? {});
+	const brandFields = $derived(form?.brandFields ?? {});
+	const previewAppName = $derived(appNameDraft.trim() || 'Jaringanku');
 	const previewBrand = $derived(brandDraft.trim() || 'RT/RWNet');
 </script>
 
 <svelte:head>
-	<title>Pengaturan Umum · Jaringanku NMS</title>
+	<title>Pengaturan Umum · {data.appName} NMS</title>
 </svelte:head>
 
 <div class="page-header">
@@ -38,7 +49,8 @@
 		<p class="eyebrow">Pengaturan · Umum</p>
 		<h1>Pengaturan Umum &amp; Brand</h1>
 		<p class="muted">
-			Kelola identitas nama brand WiFi / ISP yang digunakan pada header pesan notifikasi monitoring.
+			Kelola nama aplikasi yang tampil pada antarmuka dan nama brand WiFi / ISP yang digunakan pada
+			header pesan notifikasi monitoring.
 		</p>
 	</div>
 	<div class="onu-head-actions">
@@ -60,10 +72,77 @@
 	<section class="card">
 		<div class="card-head">
 			<div>
+				<h2 class="card-title">Nama Aplikasi</h2>
+				<p class="card-subtitle">
+					Digunakan pada sidebar, halaman masuk, dan judul browser. Perubahan berlaku setelah
+					disimpan.
+				</p>
+			</div>
+			{#if branding?.updatedAt}
+				<span class="chip">Diubah {formatDateTime(branding.updatedAt)}</span>
+			{/if}
+		</div>
+
+		<form class="settings-form" method="POST" action="?/saveAppName">
+			<div class="field" class:has-error={Boolean(appFields?.appName)}>
+				<label for="app-name">Nama aplikasi</label>
+				<input
+					id="app-name"
+					name="appName"
+					bind:value={appNameDraft}
+					placeholder="Contoh: Jaringanku"
+					minlength="2"
+					maxlength="80"
+					autocomplete="off"
+					required
+				/>
+				{#if appFields?.appName}
+					<p class="field-error">{appFields.appName}</p>
+				{:else}
+					<p class="field-hint">
+						Nama aplikasi membantu pengguna mengenali sistem yang mereka akses.
+					</p>
+				{/if}
+			</div>
+
+			<div class="app-name-preview">
+				<span class="app-name-preview-label">Pratinjau identitas aplikasi</span>
+				<div class="app-name-preview-card">
+					<span class="brand-mark" aria-hidden="true">
+						<svg
+							width="20"
+							height="20"
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="2"
+						>
+							<circle cx="12" cy="5" r="2.5" />
+							<circle cx="5" cy="19" r="2.5" />
+							<circle cx="19" cy="19" r="2.5" />
+							<path d="M12 7.5v4.5M12 12l-5.5 5M12 12l5.5 5" stroke-linecap="round" />
+						</svg>
+					</span>
+					<span>
+						<span class="brand-name">{previewAppName}</span>
+						<span class="brand-sub">Network Monitor</span>
+					</span>
+				</div>
+			</div>
+
+			<div class="form-actions">
+				<button class="btn primary" type="submit">Simpan nama aplikasi</button>
+			</div>
+		</form>
+	</section>
+
+	<section class="card">
+		<div class="card-head">
+			<div>
 				<h2 class="card-title">Nama Brand WiFi</h2>
 				<p class="card-subtitle">
-					Digunakan sebagai header <span class="mono">[Nama Brand]</span> pada pesan notifikasi
-					WhatsApp dan Telegram.
+					Digunakan sebagai header <span class="mono">[Nama Brand]</span> pada pesan notifikasi WhatsApp
+					dan Telegram.
 				</p>
 			</div>
 			{#if branding?.updatedAt}

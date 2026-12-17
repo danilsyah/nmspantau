@@ -40,7 +40,7 @@ Halaman web:
 | `/devices/new` | Form tambah perangkat |
 | `/devices/{id}` | Edit, uji koneksi, grafik trafik per interface (`?iface=`, `?range=`), ping per target, dan hapus perangkat |
 | `/alerts` | Riwayat notifikasi ONU/interface online-offline beserta status pengiriman WhatsApp (auto-refresh 30 detik) |
-| `/settings` | Pengaturan WhatsApp gateway: token Fonnte, ID grup tujuan, dan pesan uji |
+| `/settings` | Identitas aplikasi (nama yang tampil di sidebar/login/judul), nama brand WiFi untuk notifikasi, dan pengaturan WhatsApp gateway |
 | `/login` | Halaman masuk (email + kata sandi); sesi disimpan pada cookie `httpOnly` |
 | `/settings/users` | Manajemen pengguna: tambah, ubah peran/kata sandi, aktif/nonaktif, hapus |
 | `/settings/roles` | Manajemen peran & hak akses granular (matriks izin per modul) |
@@ -140,11 +140,14 @@ Semua respons sukses berbentuk `{"data": ...}`. Error berbentuk:
 | `GET` | `/api/v1/ping/checks` | Hasil ping terbaru per perangkat dan target |
 | `GET` | `/api/v1/devices/{id}/ping` | Riwayat ping satu perangkat (`?range=`, `?from=`, `?to=`, `?limit=`) |
 | `GET` | `/api/v1/alerts` | Riwayat notifikasi ONU/interface (`?limit=1..200`, `?deviceId=`, `?source=onu\|interface`, `?status=online\|offline`) |
+| `GET` | `/api/v1/settings/app-name` | Nama aplikasi untuk ditampilkan sebelum login (endpoint publik) |
+| `GET` | `/api/v1/settings/branding` | Nama aplikasi, nama brand WiFi, dan waktu perubahan terakhir |
+| `PUT` | `/api/v1/settings/branding` | Simpan nama aplikasi dan/atau nama brand WiFi; field yang kosong mempertahankan nilai lama |
 | `GET` | `/api/v1/settings/whatsapp` | Pengaturan WhatsApp gateway (token disamarkan) |
 | `PUT` | `/api/v1/settings/whatsapp` | Simpan token Fonnte dan ID grup; token kosong mempertahankan token tersimpan |
 | `POST` | `/api/v1/settings/whatsapp/test` | Kirim pesan uji ke grup tujuan |
 
-Semua endpoint `/api/v1/*` selain `POST /api/v1/auth/login` wajib menyertakan header `Authorization: Bearer <token>`. Endpoint juga memeriksa izin sesuai peran pengguna dan mengembalikan `401`/`403` bila sesi tidak valid atau izin kurang.
+Semua endpoint `/api/v1/*` selain `POST /api/v1/auth/login` dan `GET /api/v1/settings/app-name` wajib menyertakan header `Authorization: Bearer <token>`. Endpoint juga memeriksa izin sesuai peran pengguna dan mengembalikan `401`/`403` bila sesi tidak valid atau izin kurang.
 
 Contoh:
 
@@ -259,9 +262,11 @@ Waktu: 14 Des 2026 10.04 WIB
 
 Pengaturan utama dilakukan di halaman **`/settings`**:
 
-1. Salin **token perangkat Fonnte** ke kolom Token Fonnte. Token yang sudah tersimpan ditampilkan dalam bentuk samaran; kosongkan kolom untuk mempertahankannya.
-2. Isi **ID grup WhatsApp** tujuan, mis. `1203630xxxxxxxxx@g.us`.
-3. Simpan, lalu klik **Kirim pesan uji** untuk memastikan token dan grup sudah benar.
+1. Isi **Nama aplikasi** untuk mengubah identitas yang tampil di sidebar, halaman masuk, dan judul browser (default `Jaringanku`). Nama ini dibaca ulang dari database pada setiap permintaan halaman.
+2. Isi **Nama brand WiFi / ISP** untuk mengubah header `[Nama Brand]` pada pesan notifikasi (default `RT/RWNet`).
+3. Salin **token perangkat Fonnte** ke kolom Token Fonnte. Token yang sudah tersimpan ditampilkan dalam bentuk samaran; kosongkan kolom untuk mempertahankannya.
+4. Isi **ID grup WhatsApp** tujuan, mis. `1203630xxxxxxxxx@g.us`.
+5. Simpan, lalu klik **Kirim pesan uji** untuk memastikan token dan grup sudah benar.
 
 Collector membaca pengaturan dari database pada setiap pengiriman, jadi perubahan token/grup langsung berlaku tanpa restart. Token dan ID grup juga bisa diatur lewat `.env` sebagai fallback apabila pengaturan dashboard masih kosong:
 

@@ -1,13 +1,13 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import DeviceForm from '#lib/components/DeviceForm.svelte';
-	import type { ActionData } from './$types';
+	import type { ActionData, PageData } from './$types';
 
-	let { form }: { form: ActionData } = $props();
+	let { data, form }: { data: PageData; form: ActionData } = $props();
 </script>
 
 <svelte:head>
-	<title>Tambah perangkat · Jaringanku NMS</title>
+	<title>Tambah perangkat · {data.appName} NMS</title>
 </svelte:head>
 
 <a class="back-link" href={resolve('/devices')}>

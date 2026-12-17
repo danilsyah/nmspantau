@@ -175,7 +175,7 @@
 </script>
 
 <svelte:head>
-	<title>Anomali &amp; Flapping · Jaringanku NMS</title>
+	<title>Anomali &amp; Flapping · {data.appName} NMS</title>
 </svelte:head>
 
 <div class="page-header">

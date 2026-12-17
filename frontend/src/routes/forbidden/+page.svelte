@@ -6,7 +6,7 @@
 </script>
 
 <svelte:head>
-	<title>Akses ditolak · Jaringanku NMS</title>
+	<title>Akses ditolak · {page.data.appName} NMS</title>
 </svelte:head>
 
 <div class="error-page">

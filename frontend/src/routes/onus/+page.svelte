@@ -7,7 +7,7 @@
 </script>
 
 <svelte:head>
-	<title>ONU OLT · Jaringanku NMS</title>
+	<title>ONU OLT · {data.appName} NMS</title>
 </svelte:head>
 
 <div class="page-header">

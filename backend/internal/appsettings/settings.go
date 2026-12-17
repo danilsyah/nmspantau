@@ -1,5 +1,5 @@
-// Package appsettings stores general application settings such as the WiFi
-// brand name displayed in alert notifications.
+// Package appsettings stores general application settings such as the app name
+// shown in the UI and the WiFi brand name displayed in alert notifications.
 package appsettings
 
 import (
@@ -11,18 +11,31 @@ import (
 	"time"
 )
 
-// DefaultBrandName is used in notification headers when no custom WiFi brand
-// name has been saved yet.
-const DefaultBrandName = "RT/RWNet"
+// DefaultAppName is shown in the UI when no custom application name has been
+// saved yet. DefaultBrandName is used in notification headers when no custom
+// WiFi brand name has been saved yet.
+const (
+	DefaultAppName   = "Jaringanku"
+	DefaultBrandName = "RT/RWNet"
+)
 
 const (
-	minBrandLength = 2
-	maxBrandLength = 80
+	minNameLength = 2
+	maxNameLength = 80
 )
 
 type Settings struct {
+	AppName   string
 	BrandName string
 	UpdatedAt *time.Time
+}
+
+// EffectiveAppName returns the trimmed app name or DefaultAppName when empty.
+func (s Settings) EffectiveAppName() string {
+	if trimmed := strings.TrimSpace(s.AppName); trimmed != "" {
+		return trimmed
+	}
+	return DefaultAppName
 }
 
 // EffectiveBrandName returns the trimmed brand name or DefaultBrandName when empty.
@@ -34,10 +47,12 @@ func (s Settings) EffectiveBrandName() string {
 }
 
 type Input struct {
+	AppName   string `json:"appName"`
 	BrandName string `json:"brandName"`
 }
 
 func (in *Input) Normalize() {
+	in.AppName = strings.TrimSpace(in.AppName)
 	in.BrandName = strings.TrimSpace(in.BrandName)
 }
 
@@ -52,11 +67,21 @@ func (e *ValidationError) Error() string {
 func (in Input) Validate() error {
 	fields := make(map[string]string)
 
-	runes := len([]rune(in.BrandName))
+	appRunes := len([]rune(in.AppName))
 	switch {
-	case runes < minBrandLength:
+	case appRunes < minNameLength:
+		fields["appName"] = "Nama aplikasi minimal 2 karakter."
+	case appRunes > maxNameLength:
+		fields["appName"] = "Nama aplikasi maksimal 80 karakter."
+	case strings.ContainsAny(in.AppName, "\r\n"):
+		fields["appName"] = "Nama aplikasi harus satu baris tanpa enter."
+	}
+
+	brandRunes := len([]rune(in.BrandName))
+	switch {
+	case brandRunes < minNameLength:
 		fields["brandName"] = "Nama brand WiFi minimal 2 karakter."
-	case runes > maxBrandLength:
+	case brandRunes > maxNameLength:
 		fields["brandName"] = "Nama brand WiFi maksimal 80 karakter."
 	case strings.ContainsAny(in.BrandName, "\r\n"):
 		fields["brandName"] = "Nama brand WiFi harus satu baris tanpa enter."
@@ -91,14 +116,15 @@ func (s *MySQLStore) Get(ctx context.Context) (Settings, error) {
 		updatedAt sql.NullTime
 	)
 	err := s.db.QueryRowContext(ctx,
-		`SELECT brand_name, updated_at FROM app_settings WHERE id = 1`,
-	).Scan(&settings.BrandName, &updatedAt)
+		`SELECT app_name, brand_name, updated_at FROM app_settings WHERE id = 1`,
+	).Scan(&settings.AppName, &settings.BrandName, &updatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
-		return Settings{BrandName: DefaultBrandName}, nil
+		return Settings{AppName: DefaultAppName, BrandName: DefaultBrandName}, nil
 	}
 	if err != nil {
 		return Settings{}, fmt.Errorf("get app settings: %w", err)
 	}
+	settings.AppName = settings.EffectiveAppName()
 	settings.BrandName = settings.EffectiveBrandName()
 	if updatedAt.Valid {
 		at := updatedAt.Time
@@ -108,12 +134,15 @@ func (s *MySQLStore) Get(ctx context.Context) (Settings, error) {
 }
 
 func (s *MySQLStore) Save(ctx context.Context, settings Settings) error {
+	appName := settings.EffectiveAppName()
 	brand := settings.EffectiveBrandName()
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO app_settings (id, brand_name) VALUES (1, ?)
+		`INSERT INTO app_settings (id, app_name, brand_name) VALUES (1, ?, ?)
 		 ON DUPLICATE KEY UPDATE
+		     app_name = VALUES(app_name),
 		     brand_name = VALUES(brand_name),
 		     updated_at = CURRENT_TIMESTAMP`,
+		appName,
 		brand,
 	)
 	if err != nil {

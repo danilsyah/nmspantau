@@ -7,37 +7,53 @@ import (
 )
 
 func TestInputValidate(t *testing.T) {
-	valid := Input{BrandName: "Jaringanku Fiber"}
+	valid := Input{AppName: "Jaringanku", BrandName: "Jaringanku Fiber"}
 	if err := valid.Validate(); err != nil {
 		t.Fatalf("expected valid input, got %v", err)
 	}
 
 	cases := []struct {
 		name  string
+		field string
 		value string
 	}{
-		{name: "empty", value: ""},
-		{name: "too short", value: "A"},
-		{name: "too long", value: strings.Repeat("A", 81)},
-		{name: "multiline", value: "Brand\nLine2"},
+		{name: "empty app name", field: "appName", value: ""},
+		{name: "short app name", field: "appName", value: "A"},
+		{name: "long app name", field: "appName", value: strings.Repeat("A", 81)},
+		{name: "multiline app name", field: "appName", value: "App\nName"},
+		{name: "empty brand", field: "brandName", value: ""},
+		{name: "short brand", field: "brandName", value: "A"},
+		{name: "long brand", field: "brandName", value: strings.Repeat("A", 81)},
+		{name: "multiline brand", field: "brandName", value: "Brand\nLine2"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			in := Input{BrandName: tc.value}
+			in := Input{AppName: "Jaringanku", BrandName: "Jaringanku Fiber"}
+			if tc.field == "appName" {
+				in.AppName = tc.value
+			} else {
+				in.BrandName = tc.value
+			}
 			in.Normalize()
 			err := in.Validate()
 			var validationErr *ValidationError
 			if !errors.As(err, &validationErr) {
 				t.Fatalf("expected ValidationError, got %v", err)
 			}
-			if validationErr.Fields["brandName"] == "" {
-				t.Fatalf("expected brandName error, got %+v", validationErr.Fields)
+			if validationErr.Fields[tc.field] == "" {
+				t.Fatalf("expected %s error, got %+v", tc.field, validationErr.Fields)
 			}
 		})
 	}
 }
 
-func TestEffectiveBrandName(t *testing.T) {
+func TestEffectiveNames(t *testing.T) {
+	if got := (Settings{}).EffectiveAppName(); got != DefaultAppName {
+		t.Fatalf("expected %q, got %q", DefaultAppName, got)
+	}
+	if got := (Settings{AppName: "  NMS Warga  "}).EffectiveAppName(); got != "NMS Warga" {
+		t.Fatalf("expected trimmed app name, got %q", got)
+	}
 	if got := (Settings{}).EffectiveBrandName(); got != DefaultBrandName {
 		t.Fatalf("expected %q, got %q", DefaultBrandName, got)
 	}

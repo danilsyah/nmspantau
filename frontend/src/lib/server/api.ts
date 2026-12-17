@@ -274,6 +274,11 @@ export async function testTelegramGateway(): Promise<void> {
 	});
 }
 
+export async function getAppName(): Promise<string> {
+	const payload = await request<{ data: { appName: string } }>('/api/v1/settings/app-name');
+	return payload.data.appName;
+}
+
 export async function getBrandingSettings(): Promise<BrandingSettings> {
 	const payload = await request<{ data: BrandingSettings }>('/api/v1/settings/branding');
 	return payload.data;

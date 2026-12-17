@@ -4,7 +4,7 @@
 </script>
 
 <svelte:head>
-	<title>{page.status} · Jaringanku NMS</title>
+	<title>{page.status} · {page.data.appName} NMS</title>
 </svelte:head>
 
 <div class="error-page">

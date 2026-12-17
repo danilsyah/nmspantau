@@ -85,7 +85,7 @@
 </script>
 
 <svelte:head>
-	<title>Peran &amp; Hak Akses · Jaringanku NMS</title>
+	<title>Peran &amp; Hak Akses · {data.appName} NMS</title>
 </svelte:head>
 
 <div class="page-header">
