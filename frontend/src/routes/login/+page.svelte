@@ -3,6 +3,8 @@
 
 	let { data, form }: { data: PageData; form: ActionData } = $props();
 
+	let email = $derived(form?.email ?? '');
+	let password = $state('');
 	let showPassword = $state(false);
 </script>
 
@@ -55,7 +57,7 @@
 					id="login-email"
 					name="email"
 					type="email"
-					value={form?.email ?? ''}
+					bind:value={email}
 					placeholder="nama@perusahaan.id"
 					autocomplete="username"
 					maxlength="190"
@@ -69,6 +71,7 @@
 					id="login-password"
 					name="password"
 					type={showPassword ? 'text' : 'password'}
+					bind:value={password}
 					placeholder="Masukkan kata sandi"
 					autocomplete="current-password"
 					maxlength="72"

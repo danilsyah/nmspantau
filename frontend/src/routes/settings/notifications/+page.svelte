@@ -15,6 +15,12 @@
 	);
 	let waEnabled = $derived(whatsapp?.active ?? true);
 	let tgEnabled = $derived(telegram?.active ?? true);
+	let waGroupId = $derived(
+		(form?.channel === 'whatsapp' ? form.groupId : '') || whatsapp?.groupId || ''
+	);
+	let tgChatId = $derived(
+		(form?.channel === 'telegram' ? form.chatId : '') || telegram?.chatId || ''
+	);
 
 	function channelBadgeLabel(
 		settings: { enabled: boolean; active: boolean; hasToken: boolean } | null
@@ -180,7 +186,7 @@
 					<input
 						id="wa-group"
 						name="groupId"
-						value={(form?.channel === 'whatsapp' ? form.groupId : '') || whatsapp?.groupId || ''}
+						bind:value={waGroupId}
 						placeholder="1203630xxxxxxxxx@g.us"
 						maxlength="190"
 						autocomplete="off"
@@ -335,7 +341,7 @@
 					<input
 						id="tg-chat-id"
 						name="chatId"
-						value={(form?.channel === 'telegram' ? form.chatId : '') || telegram?.chatId || ''}
+						bind:value={tgChatId}
 						placeholder="-1001234567890"
 						maxlength="190"
 						autocomplete="off"
