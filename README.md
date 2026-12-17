@@ -54,6 +54,31 @@ make down     # hentikan service
 Data MariaDB tersimpan di volume `nmsjaringanku_db_data` dan tidak hilang saat `docker compose down`.
 Gunakan `docker compose down -v` hanya jika ingin menghapus seluruh data.
 
+## Deploy di Server (Pull Image GHCR)
+
+Setiap push ke branch `main` atau tag `v*` otomatis menjalankan GitHub Actions ([docker-publish.yml](.github/workflows/docker-publish.yml)) untuk menjalankan test/typecheck lalu membangun dan mempublikasikan Docker image ke GitHub Container Registry (GHCR):
+
+- `ghcr.io/danilsyah/nmspantau-backend:latest` (dipakai oleh service `api` dan `collector`)
+- `ghcr.io/danilsyah/nmspantau-web:latest` (dipakai oleh service `web`)
+
+Di server produksi, Anda tidak perlu clone source code lengkap atau melakukan build — cukup salin `docker-compose.prod.yml` dan `.env.example` menjadi `.env`, sesuaikan password/domain, lalu jalankan:
+
+```bash
+cp .env.example .env
+# Edit .env (MARIADB_PASSWORD, MARIADB_ROOT_PASSWORD, WEB_ORIGIN)
+
+docker compose -f docker-compose.prod.yml pull
+docker compose -f docker-compose.prod.yml up -d
+```
+
+Untuk update versi terbaru di server cukup ulangi:
+
+```bash
+docker compose -f docker-compose.prod.yml pull && docker compose -f docker-compose.prod.yml up -d
+```
+
+> Catatan: jika package GHCR berstatus *Private*, jalankan `docker login ghcr.io -u danilsyah` dengan GitHub PAT (`read:packages`) terlebih dahulu, atau ubah visibilitas package ke *Public* di tab **Packages** GitHub.
+
 ## API
 
 Semua respons sukses berbentuk `{"data": ...}`. Error berbentuk:

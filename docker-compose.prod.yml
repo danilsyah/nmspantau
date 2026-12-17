@@ -1,0 +1,98 @@
+name: nmsjaringanku
+
+services:
+  db:
+    image: mariadb:11.4
+    container_name: nmsjaringanku-db
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: ${MARIADB_DATABASE:-rtrwnet}
+      MARIADB_USER: ${MARIADB_USER:-rtrwnet}
+      MARIADB_PASSWORD: ${MARIADB_PASSWORD:-rtrwnet_dev}
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:-rtrwnet_root_dev}
+    volumes:
+      - db_data:/var/lib/mysql
+    healthcheck:
+      test: ['CMD', 'healthcheck.sh', '--connect', '--innodb_initialized']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  api:
+    image: ${BACKEND_IMAGE:-ghcr.io/danilsyah/nmspantau-backend}:${IMAGE_TAG:-latest}
+    container_name: nmsjaringanku-api
+    restart: unless-stopped
+    environment:
+      HTTP_ADDR: ':8080'
+      DATABASE_DSN: '${MARIADB_USER:-rtrwnet}:${MARIADB_PASSWORD:-rtrwnet_dev}@tcp(db:3306)/${MARIADB_DATABASE:-rtrwnet}?parseTime=true&multiStatements=true&charset=utf8mb4&collation=utf8mb4_unicode_ci'
+      GIN_MODE: release
+      ALERT_WA_URL: ${ALERT_WA_URL:-https://api.fonnte.com/send}
+      ALERT_WA_TOKEN: ${ALERT_WA_TOKEN:-}
+      ALERT_WA_NUMBERS: ${ALERT_WA_NUMBERS:-}
+      ALERT_TG_URL: ${ALERT_TG_URL:-https://api.telegram.org}
+      ALERT_TG_TOKEN: ${ALERT_TG_TOKEN:-}
+      ALERT_TG_CHAT_ID: ${ALERT_TG_CHAT_ID:-}
+    ports:
+      - '${API_PORT:-8080}:8080'
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:8080/healthz']
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+  collector:
+    image: ${BACKEND_IMAGE:-ghcr.io/danilsyah/nmspantau-backend}:${IMAGE_TAG:-latest}
+    container_name: nmsjaringanku-collector
+    restart: unless-stopped
+    entrypoint: ['collector']
+    environment:
+      DATABASE_DSN: '${MARIADB_USER:-rtrwnet}:${MARIADB_PASSWORD:-rtrwnet_dev}@tcp(db:3306)/${MARIADB_DATABASE:-rtrwnet}?parseTime=true&multiStatements=true&charset=utf8mb4&collation=utf8mb4_unicode_ci'
+      COLLECTOR_INTERVAL: ${COLLECTOR_INTERVAL:-30s}
+      COLLECTOR_TIMEOUT: ${COLLECTOR_TIMEOUT:-5s}
+      COLLECTOR_CONCURRENCY: ${COLLECTOR_CONCURRENCY:-8}
+      COLLECTOR_RETENTION_DAYS: ${COLLECTOR_RETENTION_DAYS:-7}
+      OLT_POLL_TIMEOUT: ${OLT_POLL_TIMEOUT:-40s}
+      PING_INTERVAL: ${PING_INTERVAL:-2m}
+      PING_TIMEOUT: ${PING_TIMEOUT:-10s}
+      PING_COUNT: ${PING_COUNT:-5}
+      PING_CONCURRENCY: ${PING_CONCURRENCY:-4}
+      PING_RETENTION_DAYS: ${PING_RETENTION_DAYS:-7}
+      ALERT_INTERVAL: ${ALERT_INTERVAL:-30s}
+      ALERT_WA_URL: ${ALERT_WA_URL:-https://api.fonnte.com/send}
+      ALERT_WA_TOKEN: ${ALERT_WA_TOKEN:-}
+      ALERT_WA_NUMBERS: ${ALERT_WA_NUMBERS:-}
+      ALERT_TG_URL: ${ALERT_TG_URL:-https://api.telegram.org}
+      ALERT_TG_TOKEN: ${ALERT_TG_TOKEN:-}
+      ALERT_TG_CHAT_ID: ${ALERT_TG_CHAT_ID:-}
+    depends_on:
+      api:
+        condition: service_healthy
+
+  web:
+    image: ${WEB_IMAGE:-ghcr.io/danilsyah/nmspantau-web}:${IMAGE_TAG:-latest}
+    container_name: nmsjaringanku-web
+    restart: unless-stopped
+    environment:
+      API_BASE_URL: http://api:8080
+      HOST: 0.0.0.0
+      PORT: '3000'
+      ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
+    ports:
+      - '${WEB_PORT:-3000}:3000'
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:3000/']
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+
+volumes:
+  db_data:
