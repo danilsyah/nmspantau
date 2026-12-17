@@ -78,6 +78,8 @@ docker compose -f docker-compose.prod.yml pull && docker compose -f docker-compo
 ```
 
 > Catatan: jika package GHCR berstatus *Private*, jalankan `docker login ghcr.io -u danilsyah` dengan GitHub PAT (`read:packages`) terlebih dahulu, atau ubah visibilitas package ke *Public* di tab **Packages** GitHub.
+>
+> Panduan lengkap instalasi Docker, konfigurasi `.env`, Nginx + HTTPS, dan backup database di server Ubuntu tersedia di [docs/deploy-ubuntu.md](docs/deploy-ubuntu.md).
 
 ## API
 
