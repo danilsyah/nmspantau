@@ -19,12 +19,7 @@
 		pathname === '/settings/notifications' || pathname.startsWith('/settings/notifications/')
 	);
 
-	let settingsOpen = $state(false);
-	$effect(() => {
-		if (isSettings) {
-			settingsOpen = true;
-		}
-	});
+	let settingsOpen = $derived(isSettings);
 </script>
 
 <svelte:head>
