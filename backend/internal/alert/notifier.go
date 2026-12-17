@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"nmsjaringanku/backend/internal/appsettings"
 	"nmsjaringanku/backend/internal/tggateway"
 	"nmsjaringanku/backend/internal/wagateway"
 )
@@ -31,6 +32,7 @@ func (NoopNotifier) Send(context.Context, Event) error { return ErrNotConfigured
 // token or target yet.
 type WANotifier struct {
 	settings       wagateway.Reader
+	brand          appsettings.Reader
 	client         *wagateway.Client
 	fallbackToken  string
 	fallbackTarget string
@@ -43,6 +45,11 @@ func NewWANotifier(settings wagateway.Reader, endpoint, fallbackToken, fallbackT
 		fallbackToken:  strings.TrimSpace(fallbackToken),
 		fallbackTarget: strings.TrimSpace(fallbackTarget),
 	}
+}
+
+func (n *WANotifier) WithBrand(brand appsettings.Reader) *WANotifier {
+	n.brand = brand
+	return n
 }
 
 func (n *WANotifier) Send(ctx context.Context, event Event) error {
@@ -66,7 +73,8 @@ func (n *WANotifier) SendTest(ctx context.Context) error {
 	if token == "" || target == "" {
 		return ErrNotConfigured
 	}
-	const message = "[RT/RWNet] Pesan uji\nGateway WhatsApp berhasil terhubung ke grup notifikasi."
+	brand := resolveBrandName(ctx, n.brand)
+	message := fmt.Sprintf("[%s] Pesan uji\nGateway WhatsApp berhasil terhubung ke grup notifikasi.", brand)
 	return n.client.Send(ctx, token, target, message)
 }
 
@@ -97,6 +105,7 @@ func (n *WANotifier) resolve(ctx context.Context, ignoreDisabled bool) (string, 
 // from the dashboard apply without restarting the collector.
 type TelegramNotifier struct {
 	settings       tggateway.Reader
+	brand          appsettings.Reader
 	client         *tggateway.Client
 	fallbackToken  string
 	fallbackChatID string
@@ -109,6 +118,11 @@ func NewTelegramNotifier(settings tggateway.Reader, baseURL, fallbackToken, fall
 		fallbackToken:  strings.TrimSpace(fallbackToken),
 		fallbackChatID: strings.TrimSpace(fallbackChatID),
 	}
+}
+
+func (n *TelegramNotifier) WithBrand(brand appsettings.Reader) *TelegramNotifier {
+	n.brand = brand
+	return n
 }
 
 func (n *TelegramNotifier) Send(ctx context.Context, event Event) error {
@@ -131,8 +145,20 @@ func (n *TelegramNotifier) SendTest(ctx context.Context) error {
 	if token == "" || chatID == "" {
 		return ErrNotConfigured
 	}
-	const message = "[RT/RWNet] Pesan uji\nBot Telegram berhasil terhubung ke chat notifikasi."
+	brand := resolveBrandName(ctx, n.brand)
+	message := fmt.Sprintf("[%s] Pesan uji\nBot Telegram berhasil terhubung ke chat notifikasi.", brand)
 	return n.client.Send(ctx, token, chatID, message)
+}
+
+func resolveBrandName(ctx context.Context, reader appsettings.Reader) string {
+	if reader == nil {
+		return appsettings.DefaultBrandName
+	}
+	settings, err := reader.Get(ctx)
+	if err != nil {
+		return appsettings.DefaultBrandName
+	}
+	return settings.EffectiveBrandName()
 }
 
 func (n *TelegramNotifier) resolve(ctx context.Context, ignoreDisabled bool) (string, string, error) {

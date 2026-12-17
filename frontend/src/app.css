@@ -1761,6 +1761,32 @@ tbody tr:hover {
 	max-width: 940px;
 }
 
+.brand-preview {
+	padding: 12px 14px;
+	border: 1px solid var(--border);
+	border-radius: 10px;
+	background: var(--surface-muted);
+}
+
+.brand-preview-label {
+	display: block;
+	margin-bottom: 6px;
+	font-size: 11px;
+	font-weight: 700;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: var(--muted);
+}
+
+.brand-preview pre {
+	margin: 0;
+	font-family: var(--font-mono);
+	font-size: 12.5px;
+	line-height: 1.5;
+	white-space: pre-wrap;
+	color: var(--text);
+}
+
 .settings-summary {
 	display: grid;
 	grid-template-columns: repeat(3, minmax(0, 1fr));

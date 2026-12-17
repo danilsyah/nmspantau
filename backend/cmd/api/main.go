@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"nmsjaringanku/backend/internal/alert"
+	"nmsjaringanku/backend/internal/appsettings"
 	"nmsjaringanku/backend/internal/config"
 	"nmsjaringanku/backend/internal/database"
 	"nmsjaringanku/backend/internal/device"
@@ -62,6 +63,7 @@ func run(logger *slog.Logger) error {
 	pingStore := ping.NewMySQLStore(db)
 	checker := snmpcheck.New(5 * time.Second)
 	mikrotikChecker := mikrotikcheck.New(5 * time.Second)
+	appSettingsStore := appsettings.NewMySQLStore(db)
 	whatsappStore := wagateway.NewMySQLStore(db)
 	waNotifier := alert.NewWANotifier(
 		whatsappStore,
@@ -69,7 +71,7 @@ func run(logger *slog.Logger) error {
 		cfg.AlertWAToken,
 		cfg.AlertWANumbers,
 		8*time.Second,
-	)
+	).WithBrand(appSettingsStore)
 	telegramStore := tggateway.NewMySQLStore(db)
 	tgNotifier := alert.NewTelegramNotifier(
 		telegramStore,
@@ -77,8 +79,9 @@ func run(logger *slog.Logger) error {
 		cfg.AlertTGToken,
 		cfg.AlertTGChatID,
 		8*time.Second,
-	)
+	).WithBrand(appSettingsStore)
 	handler := httpapi.New(store, metricStore, interfaceStore, pingStore, db, logger, checker, mikrotikChecker).
+		WithAppSettings(appSettingsStore).
 		WithWhatsApp(whatsappStore, waNotifier).
 		WithTelegram(telegramStore, tgNotifier).
 		Router()

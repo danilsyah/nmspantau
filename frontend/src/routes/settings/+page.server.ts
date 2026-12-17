@@ -2,8 +2,10 @@ import { fail } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import {
 	ApiError,
+	getBrandingSettings,
 	getTelegramSettings,
 	getWhatsAppSettings,
+	saveBrandingSettings,
 	saveTelegramSettings,
 	saveWhatsAppSettings,
 	testTelegramGateway,
@@ -13,20 +15,23 @@ import {
 type Channel = 'whatsapp' | 'telegram';
 
 type SettingsFormState = {
-	channel: Channel;
+	section: 'branding' | Channel;
+	channel?: Channel;
 	success: string;
 	error: string;
 	fields: Record<string, string>;
+	brandName: string;
 	groupId: string;
 	chatId: string;
 };
 
 function formState(partial: Partial<SettingsFormState> = {}): SettingsFormState {
 	return {
-		channel: 'whatsapp',
+		section: 'whatsapp',
 		success: '',
 		error: '',
 		fields: {},
+		brandName: '',
 		groupId: '',
 		chatId: '',
 		...partial
@@ -47,11 +52,13 @@ export const load: PageServerLoad = async ({ url }) => {
 	const initialChannel: Channel = requestedChannel === 'telegram' ? 'telegram' : 'whatsapp';
 
 	try {
-		const [whatsapp, telegram] = await Promise.all([
+		const [branding, whatsapp, telegram] = await Promise.all([
+			getBrandingSettings(),
 			getWhatsAppSettings(),
 			getTelegramSettings()
 		]);
 		return {
+			branding,
 			whatsapp,
 			telegram,
 			initialChannel,
@@ -60,6 +67,7 @@ export const load: PageServerLoad = async ({ url }) => {
 	} catch (err) {
 		console.error('Gagal memuat pengaturan notifikasi:', err);
 		return {
+			branding: null,
 			whatsapp: null,
 			telegram: null,
 			initialChannel,
@@ -70,6 +78,38 @@ export const load: PageServerLoad = async ({ url }) => {
 };
 
 export const actions: Actions = {
+	saveBranding: async ({ request }) => {
+		const form = await request.formData();
+		const brandName = text(form, 'brandName');
+
+		try {
+			const branding = await saveBrandingSettings({ brandName });
+			return formState({
+				section: 'branding',
+				success: `Nama brand WiFi diperbarui menjadi "${branding.brandName}".`,
+				brandName: branding.brandName
+			});
+		} catch (err) {
+			if (err instanceof ApiError) {
+				const status = err.status >= 400 && err.status < 500 ? err.status : 502;
+				return fail(
+					status,
+					formState({ section: 'branding', error: err.message, fields: err.fields, brandName })
+				);
+			}
+
+			console.error('Gagal menyimpan nama brand WiFi:', err);
+			return fail(
+				502,
+				formState({
+					section: 'branding',
+					error: 'API tidak dapat dihubungi. Coba lagi.',
+					brandName
+				})
+			);
+		}
+	},
+
 	save: async ({ request }) => {
 		const form = await request.formData();
 		const enabled = checkbox(form, 'enabled');

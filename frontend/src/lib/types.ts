@@ -188,6 +188,15 @@ export interface TelegramSettingsInput {
 	chatId: string;
 }
 
+export interface BrandingSettings {
+	brandName: string;
+	updatedAt: string | null;
+}
+
+export interface BrandingSettingsInput {
+	brandName: string;
+}
+
 export interface OltOnu {
 	id: number;
 	deviceId: number;

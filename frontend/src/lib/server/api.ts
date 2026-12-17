@@ -3,6 +3,8 @@ import type {
 	AlertEvent,
 	AlertSource,
 	AlertStatus,
+	BrandingSettings,
+	BrandingSettingsInput,
 	ConnectionTestResult,
 	ConnectionType,
 	Device,
@@ -240,6 +242,21 @@ export async function testTelegramGateway(): Promise<void> {
 	await request<{ data: { sent: boolean } }>('/api/v1/settings/telegram/test', {
 		method: 'POST'
 	});
+}
+
+export async function getBrandingSettings(): Promise<BrandingSettings> {
+	const payload = await request<{ data: BrandingSettings }>('/api/v1/settings/branding');
+	return payload.data;
+}
+
+export async function saveBrandingSettings(
+	input: BrandingSettingsInput
+): Promise<BrandingSettings> {
+	const payload = await request<{ data: BrandingSettings }>('/api/v1/settings/branding', {
+		method: 'PUT',
+		body: JSON.stringify(input)
+	});
+	return payload.data;
 }
 
 export async function listPingHealth(): Promise<PingTargetHealth[]> {

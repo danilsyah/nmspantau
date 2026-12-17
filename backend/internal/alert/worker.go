@@ -8,11 +8,14 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"nmsjaringanku/backend/internal/appsettings"
 )
 
 type WorkerOptions struct {
 	Interval         time.Duration
 	TelegramNotifier Notifier
+	BrandReader      appsettings.Reader
 }
 
 type stateEntry struct {
@@ -28,6 +31,7 @@ type Worker struct {
 	store            Store
 	notifier         Notifier
 	telegramNotifier Notifier
+	brandReader      appsettings.Reader
 	interval         time.Duration
 	logger           *slog.Logger
 
@@ -52,6 +56,7 @@ func NewWorker(source Source, store Store, notifier Notifier, logger *slog.Logge
 		store:            store,
 		notifier:         notifier,
 		telegramNotifier: opts.TelegramNotifier,
+		brandReader:      opts.BrandReader,
 		interval:         interval,
 		logger:           logger,
 		seen:             make(map[string]stateEntry),
@@ -121,6 +126,13 @@ func (w *Worker) RunOnce(ctx context.Context) {
 		from, okFrom := alertableStatus(prev.status)
 		to, okTo := alertableStatus(current.status)
 		if okFrom && okTo && from != to {
+			if to == StatusOffline && current.event.Source == SourceONU &&
+				current.event.RxPowerDBm == nil && current.event.TxPowerDBm == nil &&
+				(prev.event.RxPowerDBm != nil || prev.event.TxPowerDBm != nil) {
+				current.event.RxPowerDBm = prev.event.RxPowerDBm
+				current.event.TxPowerDBm = prev.event.TxPowerDBm
+				current.event.PowerIsLastKnown = true
+			}
 			transitions = append(transitions, current)
 		}
 	}
@@ -159,6 +171,8 @@ func (w *Worker) snapshot(ctx context.Context) (map[string]stateEntry, error) {
 				Source:      SourceONU,
 				SubjectKey:  onu.Key,
 				SubjectName: onu.Name,
+				RxPowerDBm:  onu.RxPowerDBm,
+				TxPowerDBm:  onu.TxPowerDBm,
 			},
 		}
 	}
@@ -186,7 +200,8 @@ func (w *Worker) snapshot(ctx context.Context) (map[string]stateEntry, error) {
 
 func (w *Worker) handle(ctx context.Context, event Event) {
 	now := time.Now().UTC()
-	event.Message = BuildMessage(event, now)
+	brand := resolveBrandName(ctx, w.brandReader)
+	event.Message = BuildMessageWithBrand(event, brand, now)
 
 	if w.store != nil {
 		id, err := w.store.Record(ctx, event)

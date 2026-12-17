@@ -12,17 +12,22 @@ import (
 	"testing"
 	"time"
 
+	"nmsjaringanku/backend/internal/appsettings"
 	"nmsjaringanku/backend/internal/tggateway"
 	"nmsjaringanku/backend/internal/wagateway"
 )
 
 func TestBuildMessage(t *testing.T) {
 	at := time.Date(2026, 12, 14, 3, 4, 0, 0, time.UTC)
+	rx := -18.24
+	tx := 1.89
 	event := Event{
 		DeviceName:  "OLT-Central",
 		Source:      SourceONU,
 		SubjectName: "Rumah Pak Budi",
 		Status:      StatusOffline,
+		RxPowerDBm:  &rx,
+		TxPowerDBm:  &tx,
 	}
 
 	message := BuildMessage(event, at)
@@ -30,6 +35,7 @@ func TestBuildMessage(t *testing.T) {
 		"[RT/RWNet] ONU Offline",
 		"Perangkat: OLT-Central",
 		"Subjek: Rumah Pak Budi",
+		"Redaman: Rx -18.24 dBm | Tx 1.89 dBm",
 		"Waktu: 14 Des 2026 10.04 WIB",
 	} {
 		if !strings.Contains(message, want) {
@@ -37,13 +43,26 @@ func TestBuildMessage(t *testing.T) {
 		}
 	}
 
+	custom := BuildMessageWithBrand(event, "Jaringanku Fiber", at)
+	if !strings.HasPrefix(custom, "[Jaringanku Fiber] ONU Offline\n") {
+		t.Fatalf("unexpected custom brand message: %q", custom)
+	}
+
 	event.Source = SourceInterface
 	event.SubjectName = "ether1"
 	event.Status = StatusOnline
 	message = BuildMessage(event, at)
-	if !strings.Contains(message, "[RT/RWNet] Interface Online") {
+	if !strings.Contains(message, "[RT/RWNet] Interface Online") || strings.Contains(message, "Redaman") {
 		t.Fatalf("unexpected interface message: %q", message)
 	}
+}
+
+type stubBrandReader struct {
+	settings appsettings.Settings
+}
+
+func (s *stubBrandReader) Get(context.Context) (appsettings.Settings, error) {
+	return s.settings, nil
 }
 
 type stubSettingsReader struct {

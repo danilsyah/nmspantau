@@ -10,6 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"nmsjaringanku/backend/internal/alert"
+	"nmsjaringanku/backend/internal/appsettings"
 	"nmsjaringanku/backend/internal/device"
 	"nmsjaringanku/backend/internal/metrics"
 	"nmsjaringanku/backend/internal/mikrotikcheck"
@@ -21,21 +22,22 @@ import (
 )
 
 type Server struct {
-	devices    device.Store
-	metrics    metrics.Store
-	interfaces metrics.InterfaceStore
-	pings      ping.Store
-	oltonus    oltonu.Store
-	oltPoller  oltonu.Poller
-	alerts     alert.Store
-	whatsapp   wagateway.Store
-	waNotifier *alert.WANotifier
-	telegram   tggateway.Store
-	tgNotifier *alert.TelegramNotifier
-	db         *sql.DB
-	logger     *slog.Logger
-	checker    snmpcheck.Checker
-	mikrotik   mikrotikcheck.Checker
+	devices     device.Store
+	metrics     metrics.Store
+	interfaces  metrics.InterfaceStore
+	pings       ping.Store
+	oltonus     oltonu.Store
+	oltPoller   oltonu.Poller
+	alerts      alert.Store
+	appSettings appsettings.Store
+	whatsapp    wagateway.Store
+	waNotifier  *alert.WANotifier
+	telegram    tggateway.Store
+	tgNotifier  *alert.TelegramNotifier
+	db          *sql.DB
+	logger      *slog.Logger
+	checker     snmpcheck.Checker
+	mikrotik    mikrotikcheck.Checker
 }
 
 func New(devices device.Store, metricStore metrics.Store, interfaceStore metrics.InterfaceStore, pingStore ping.Store, db *sql.DB, logger *slog.Logger, checker snmpcheck.Checker, mikrotik mikrotikcheck.Checker) *Server {
@@ -53,16 +55,18 @@ func New(devices device.Store, metricStore metrics.Store, interfaceStore metrics
 		onuStore = oltonu.NewMySQLStore(db)
 	}
 	var alertStore alert.Store
+	var appSettingsStore appsettings.Store
 	var whatsappStore wagateway.Store
 	var waNotifier *alert.WANotifier
 	var telegramStore tggateway.Store
 	var tgNotifier *alert.TelegramNotifier
 	if db != nil {
 		alertStore = alert.NewMySQLStore(db)
+		appSettingsStore = appsettings.NewMySQLStore(db)
 		whatsappStore = wagateway.NewMySQLStore(db)
-		waNotifier = alert.NewWANotifier(whatsappStore, "", "", "", 5*time.Second)
+		waNotifier = alert.NewWANotifier(whatsappStore, "", "", "", 5*time.Second).WithBrand(appSettingsStore)
 		telegramStore = tggateway.NewMySQLStore(db)
-		tgNotifier = alert.NewTelegramNotifier(telegramStore, "", "", "", 5*time.Second)
+		tgNotifier = alert.NewTelegramNotifier(telegramStore, "", "", "", 5*time.Second).WithBrand(appSettingsStore)
 	}
 	if checker == nil {
 		checker = snmpcheck.New(5 * time.Second)
@@ -71,21 +75,22 @@ func New(devices device.Store, metricStore metrics.Store, interfaceStore metrics
 		mikrotik = mikrotikcheck.New(5 * time.Second)
 	}
 	return &Server{
-		devices:    devices,
-		metrics:    metricStore,
-		interfaces: interfaceStore,
-		pings:      pingStore,
-		oltonus:    onuStore,
-		oltPoller:  oltonu.NewSNMPPoller(40 * time.Second),
-		alerts:     alertStore,
-		whatsapp:   whatsappStore,
-		waNotifier: waNotifier,
-		telegram:   telegramStore,
-		tgNotifier: tgNotifier,
-		db:         db,
-		logger:     logger,
-		checker:    checker,
-		mikrotik:   mikrotik,
+		devices:     devices,
+		metrics:     metricStore,
+		interfaces:  interfaceStore,
+		pings:       pingStore,
+		oltonus:     onuStore,
+		oltPoller:   oltonu.NewSNMPPoller(40 * time.Second),
+		alerts:      alertStore,
+		appSettings: appSettingsStore,
+		whatsapp:    whatsappStore,
+		waNotifier:  waNotifier,
+		telegram:    telegramStore,
+		tgNotifier:  tgNotifier,
+		db:          db,
+		logger:      logger,
+		checker:     checker,
+		mikrotik:    mikrotik,
 	}
 }
 
@@ -126,6 +131,13 @@ func (s *Server) WithTelegram(store tggateway.Store, notifier *alert.TelegramNot
 	return s
 }
 
+func (s *Server) WithAppSettings(store appsettings.Store) *Server {
+	if store != nil {
+		s.appSettings = store
+	}
+	return s
+}
+
 func (s *Server) Router() http.Handler {
 	router := gin.New()
 	router.Use(gin.Recovery(), s.requestLogger())
@@ -152,6 +164,8 @@ func (s *Server) Router() http.Handler {
 	v1.GET("/metrics/latest", s.listLatestMetrics)
 	v1.GET("/metrics/traffic", s.listTraffic)
 	v1.GET("/alerts", s.listAlerts)
+	v1.GET("/settings/branding", s.getBrandingSettings)
+	v1.PUT("/settings/branding", s.updateBrandingSettings)
 	v1.GET("/settings/whatsapp", s.getWhatsAppSettings)
 	v1.PUT("/settings/whatsapp", s.updateWhatsAppSettings)
 	v1.POST("/settings/whatsapp/test", s.testWhatsAppGateway)

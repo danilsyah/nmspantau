@@ -5,9 +5,11 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
+	"nmsjaringanku/backend/internal/appsettings"
 	"nmsjaringanku/backend/internal/metrics"
 )
 
@@ -240,5 +242,55 @@ func TestWorkerDeliversToTelegramIndependentlyOfWhatsApp(t *testing.T) {
 	}
 	if len(tgNotifier.events) != 1 {
 		t.Fatalf("expected 1 Telegram event, got %d", len(tgNotifier.events))
+	}
+}
+
+func TestWorkerIncludesBrandAndLastKnownOpticalPowerOnOffline(t *testing.T) {
+	rx := -21.45
+	tx := 2.10
+	source := &fakeSource{
+		onus: []ONUState{
+			{
+				DeviceID:   1,
+				DeviceName: "OLT-E-CDATA-01",
+				Key:        "onu-6",
+				Name:       "epon 0/1/2 onu 6",
+				Status:     "online",
+				RxPowerDBm: &rx,
+				TxPowerDBm: &tx,
+			},
+		},
+	}
+	store := &fakeStore{}
+	tgNotifier := &fakeNotifier{}
+	worker := NewWorker(
+		source,
+		store,
+		&fakeNotifier{err: ErrNotConfigured},
+		slog.New(slog.NewTextHandler(io.Discard, nil)),
+		WorkerOptions{
+			TelegramNotifier: tgNotifier,
+			BrandReader:      &stubBrandReader{settings: appsettings.Settings{BrandName: "Nusantara WiFi"}},
+		},
+	)
+	ctx := context.Background()
+
+	worker.RunOnce(ctx)
+	source.onus[0].Status = "offline"
+	source.onus[0].RxPowerDBm = nil
+	source.onus[0].TxPowerDBm = nil
+	worker.RunOnce(ctx)
+
+	if len(tgNotifier.events) != 1 {
+		t.Fatalf("expected 1 Telegram event, got %d", len(tgNotifier.events))
+	}
+	msg := tgNotifier.events[0].Message
+	for _, want := range []string{
+		"[Nusantara WiFi] ONU Offline",
+		"Redaman terakhir: Rx -21.45 dBm | Tx 2.10 dBm",
+	} {
+		if !strings.Contains(msg, want) {
+			t.Fatalf("expected %q in message %q", want, msg)
+		}
 	}
 }

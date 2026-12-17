@@ -10,7 +10,9 @@
 	let showTgToken = $state(false);
 	let waEnabled = $state(true);
 	let tgEnabled = $state(true);
+	let brandDraft = $state('RT/RWNet');
 
+	const branding = $derived(data.branding);
 	const whatsapp = $derived(data.whatsapp);
 	const telegram = $derived(data.telegram);
 
@@ -20,6 +22,11 @@
 		} else if (data.initialChannel) {
 			selectedChannel = data.initialChannel;
 		}
+	});
+
+	$effect(() => {
+		brandDraft =
+			(form?.section === 'branding' && form.brandName) || branding?.brandName || 'RT/RWNet';
 	});
 
 	$effect(() => {
@@ -45,8 +52,10 @@
 		return settings?.enabled ? 'online' : 'unknown';
 	}
 
+	const brandFields = $derived(form?.section === 'branding' ? form.fields : {});
 	const waFields = $derived(form?.channel === 'whatsapp' ? form.fields : {});
 	const tgFields = $derived(form?.channel === 'telegram' ? form.fields : {});
+	const previewBrand = $derived(brandDraft.trim() || 'RT/RWNet');
 </script>
 
 <svelte:head>
@@ -76,6 +85,60 @@
 {#if form?.success}
 	<div class="banner success" role="status">{form.success}</div>
 {/if}
+
+<div class="settings-layout" style="margin-bottom: 18px;">
+	<section class="card">
+		<div class="card-head">
+			<div>
+				<h2 class="card-title">Nama Brand WiFi</h2>
+				<p class="card-subtitle">
+					Digunakan sebagai header <span class="mono">[Nama Brand]</span> pada pesan notifikasi
+					WhatsApp dan Telegram.
+				</p>
+			</div>
+			{#if branding?.updatedAt}
+				<span class="chip">Diubah {formatDateTime(branding.updatedAt)}</span>
+			{/if}
+		</div>
+
+		<form class="settings-form" method="POST" action="?/saveBranding">
+			<div class="field" class:has-error={Boolean(brandFields?.brandName)}>
+				<label for="brand-name">Nama brand WiFi / ISP</label>
+				<input
+					id="brand-name"
+					name="brandName"
+					bind:value={brandDraft}
+					placeholder="Contoh: Jaringanku Fiber"
+					minlength="2"
+					maxlength="80"
+					autocomplete="off"
+					required
+				/>
+				{#if brandFields?.brandName}
+					<p class="field-error">{brandFields.brandName}</p>
+				{:else}
+					<p class="field-hint">
+						Berlaku otomatis untuk semua alert ONU, interface, dan pesan uji tanpa restart
+						collector.
+					</p>
+				{/if}
+			</div>
+
+			<div class="brand-preview">
+				<span class="brand-preview-label">Pratinjau pesan notifikasi ONU</span>
+				<pre>[{previewBrand}] ONU Online
+Perangkat: OLT-E-CDATA-01
+Subjek: epon 0/1/2 onu 6
+Redaman: Rx -18.24 dBm | Tx 1.89 dBm
+Waktu: 17 Des 2026 12.49 WIB</pre>
+			</div>
+
+			<div class="form-actions">
+				<button class="btn primary" type="submit">Simpan nama brand</button>
+			</div>
+		</form>
+	</section>
+</div>
 
 <div class="channel-grid" role="tablist" aria-label="Pilih kanal notifikasi">
 	<button

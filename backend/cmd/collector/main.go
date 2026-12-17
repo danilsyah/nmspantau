@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"nmsjaringanku/backend/internal/alert"
+	"nmsjaringanku/backend/internal/appsettings"
 	"nmsjaringanku/backend/internal/collector"
 	"nmsjaringanku/backend/internal/config"
 	"nmsjaringanku/backend/internal/database"
@@ -86,6 +87,7 @@ func run(logger *slog.Logger) error {
 	})
 	go pingWorker.Run(ctx)
 
+	appSettingsStore := appsettings.NewMySQLStore(db)
 	alertWorker := alert.NewWorker(
 		alert.NewMySQLSource(db),
 		alert.NewMySQLStore(db),
@@ -95,7 +97,7 @@ func run(logger *slog.Logger) error {
 			cfg.AlertWAToken,
 			cfg.AlertWANumbers,
 			8*time.Second,
-		),
+		).WithBrand(appSettingsStore),
 		logger,
 		alert.WorkerOptions{
 			Interval: cfg.AlertInterval,
@@ -105,7 +107,8 @@ func run(logger *slog.Logger) error {
 				cfg.AlertTGToken,
 				cfg.AlertTGChatID,
 				8*time.Second,
-			),
+			).WithBrand(appSettingsStore),
+			BrandReader: appSettingsStore,
 		},
 	)
 	go alertWorker.Run(ctx)

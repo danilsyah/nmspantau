@@ -5,7 +5,10 @@ package alert
 
 import (
 	"fmt"
+	"strings"
 	"time"
+
+	"nmsjaringanku/backend/internal/appsettings"
 )
 
 type SourceType string
@@ -42,21 +45,24 @@ func (s Status) Valid() bool {
 
 // Event is one state change worth notifying.
 type Event struct {
-	ID          int64      `json:"id"`
-	DeviceID    int64      `json:"deviceId"`
-	DeviceName  string     `json:"deviceName"`
-	Source      SourceType `json:"source"`
-	SubjectKey  string     `json:"subjectKey"`
-	SubjectName string     `json:"subjectName"`
-	Status      Status     `json:"status"`
-	Message       string     `json:"message"`
-	SentToWA      bool       `json:"sentToWa"`
-	SentAt        *time.Time `json:"sentAt"`
-	Error         string     `json:"error,omitempty"`
-	SentToTG      bool       `json:"sentToTelegram"`
-	TelegramAt    *time.Time `json:"telegramSentAt"`
-	TelegramError string     `json:"telegramError,omitempty"`
-	CreatedAt     time.Time  `json:"createdAt"`
+	ID               int64      `json:"id"`
+	DeviceID         int64      `json:"deviceId"`
+	DeviceName       string     `json:"deviceName"`
+	Source           SourceType `json:"source"`
+	SubjectKey       string     `json:"subjectKey"`
+	SubjectName      string     `json:"subjectName"`
+	Status           Status     `json:"status"`
+	RxPowerDBm       *float64   `json:"rxPowerDbm,omitempty"`
+	TxPowerDBm       *float64   `json:"txPowerDbm,omitempty"`
+	PowerIsLastKnown bool       `json:"-"`
+	Message          string     `json:"message"`
+	SentToWA         bool       `json:"sentToWa"`
+	SentAt           *time.Time `json:"sentAt"`
+	Error            string     `json:"error,omitempty"`
+	SentToTG         bool       `json:"sentToTelegram"`
+	TelegramAt       *time.Time `json:"telegramSentAt"`
+	TelegramError    string     `json:"telegramError,omitempty"`
+	CreatedAt        time.Time  `json:"createdAt"`
 }
 
 var jakarta = time.FixedZone("WIB", 7*60*60)
@@ -66,8 +72,19 @@ var monthNames = [...]string{
 	"Jul", "Agu", "Sep", "Okt", "Nov", "Des",
 }
 
-// BuildMessage renders the WhatsApp notification body.
+// BuildMessage renders the notification body using the default brand name.
 func BuildMessage(event Event, at time.Time) string {
+	return BuildMessageWithBrand(event, appsettings.DefaultBrandName, at)
+}
+
+// BuildMessageWithBrand renders the notification body with the configured WiFi
+// brand header and, for ONU events, optical Rx/Tx power readings.
+func BuildMessageWithBrand(event Event, brand string, at time.Time) string {
+	brand = strings.TrimSpace(brand)
+	if brand == "" {
+		brand = appsettings.DefaultBrandName
+	}
+
 	label := "ONU"
 	if event.Source == SourceInterface {
 		label = "Interface"
@@ -81,14 +98,33 @@ func BuildMessage(event Event, at time.Time) string {
 		"%02d %s %d %02d.%02d WIB",
 		local.Day(), monthNames[local.Month()-1], local.Year(), local.Hour(), local.Minute(),
 	)
-	return fmt.Sprintf(
-		"[RT/RWNet] %s %s\nPerangkat: %s\nSubjek: %s\nWaktu: %s",
-		label,
-		state,
-		event.DeviceName,
-		event.SubjectName,
-		timestamp,
-	)
+
+	lines := []string{
+		fmt.Sprintf("[%s] %s %s", brand, label, state),
+		fmt.Sprintf("Perangkat: %s", event.DeviceName),
+		fmt.Sprintf("Subjek: %s", event.SubjectName),
+	}
+	if event.Source == SourceONU {
+		powerLabel := "Redaman"
+		if event.PowerIsLastKnown {
+			powerLabel = "Redaman terakhir"
+		}
+		lines = append(lines, fmt.Sprintf(
+			"%s: Rx %s | Tx %s",
+			powerLabel,
+			formatDBm(event.RxPowerDBm),
+			formatDBm(event.TxPowerDBm),
+		))
+	}
+	lines = append(lines, fmt.Sprintf("Waktu: %s", timestamp))
+	return strings.Join(lines, "\n")
+}
+
+func formatDBm(value *float64) string {
+	if value == nil {
+		return "-"
+	}
+	return fmt.Sprintf("%.2f dBm", *value)
 }
 
 func metricType(source SourceType) string {
