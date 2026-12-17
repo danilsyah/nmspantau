@@ -494,8 +494,9 @@
 										{/if}
 										{#if item.lastDowntimeSeconds !== null}
 											<span class="onu-sub">
-												Down terakhir: {formatDurationSeconds(item.lastDowntimeSeconds)}{#if item.lastOfflineAt}
-													({formatDateTime(item.lastOfflineAt)}){/if}
+												Down terakhir: {formatDurationSeconds(item.lastDowntimeSeconds)}{item.lastOfflineAt
+													? ` (${formatDateTime(item.lastOfflineAt)})`
+													: ''}
 											</span>
 										{:else if item.lastOfflineAt}
 											<span class="onu-sub">
