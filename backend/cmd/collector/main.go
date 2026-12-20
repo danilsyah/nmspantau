@@ -19,6 +19,7 @@ import (
 	"nmsjaringanku/backend/internal/metrics"
 	"nmsjaringanku/backend/internal/oltonu"
 	"nmsjaringanku/backend/internal/ping"
+	"nmsjaringanku/backend/internal/subscribers"
 	"nmsjaringanku/backend/internal/tggateway"
 	"nmsjaringanku/backend/internal/wagateway"
 )
@@ -68,6 +69,8 @@ func run(logger *slog.Logger) error {
 		interfaceRetention = time.Duration(cfg.CollectorInterfaceRetentionDays) * 24 * time.Hour
 	}
 
+	subscriberStore := subscribers.NewMySQLStore(db)
+
 	worker := collector.NewWorker(deviceStore, metricStore, poller, logger, collector.WorkerOptions{
 		Interval:           cfg.CollectorInterval,
 		Timeout:            cfg.CollectorTimeout,
@@ -75,6 +78,7 @@ func run(logger *slog.Logger) error {
 		Retention:          retention,
 		InterfaceRetention: interfaceRetention,
 		Interfaces:         metrics.NewMySQLInterfaceStore(db),
+		Subscribers:        subscriberStore,
 		OLTStore:           oltonu.NewMySQLStore(db),
 		OLTPoller:          oltonu.NewSNMPPoller(cfg.OLTPollTimeout),
 		OLTTimeout:         cfg.OLTPollTimeout,
@@ -137,6 +141,23 @@ func run(logger *slog.Logger) error {
 		},
 	)
 	go anomalyWorker.Run(ctx)
+
+	subscriberDropWorker := alert.NewSubscriberDropWorker(
+		subscriberStore,
+		alertStore,
+		waNotifier,
+		logger,
+		alert.SubscriberDropWorkerOptions{
+			Interval:         cfg.AlertInterval,
+			PeakWindow:       5 * time.Minute,
+			Freshness:        2 * time.Minute,
+			Cooldown:         30 * time.Minute,
+			SettingsReader:   appSettingsStore,
+			TelegramNotifier: tgNotifier,
+			BrandReader:      appSettingsStore,
+		},
+	)
+	go subscriberDropWorker.Run(ctx)
 
 	worker.Run(ctx)
 

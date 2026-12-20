@@ -444,6 +444,12 @@ h1 {
 	color: #991b1b;
 }
 
+.banner.warn {
+	border-color: #fde68a;
+	background: var(--warning-soft);
+	color: #92400e;
+}
+
 /* ---------- Stats ---------- */
 
 .stats {
@@ -2904,4 +2910,80 @@ tbody tr:hover {
 	.alias-form input {
 		font-size: 16px;
 	}
+}
+
+.subscriber-summary-bar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px 18px;
+	margin-bottom: 18px;
+	padding: 14px 20px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+	background: var(--surface);
+	box-shadow: var(--shadow-sm);
+	transition:
+		border-color 0.15s ease,
+		box-shadow 0.15s ease;
+}
+
+.subscriber-summary-bar:hover {
+	border-color: #bfdbfe;
+	box-shadow: 0 8px 24px -18px rgba(37, 99, 235, 0.45);
+}
+
+.subscriber-summary-main {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.subscriber-summary-eyebrow {
+	font-size: 11px;
+	font-weight: 700;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: var(--muted);
+}
+
+.subscriber-summary-counts {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 8px;
+	font-size: 14px;
+	color: var(--text);
+}
+
+.subscriber-summary-counts strong {
+	font-size: 18px;
+	font-weight: 700;
+	color: var(--primary-strong);
+}
+
+.subscriber-summary-meta {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
+}
+
+.subscriber-summary-link {
+	font-size: 13px;
+	font-weight: 600;
+	color: var(--primary);
+}
+
+.chip.sub-pppoe {
+	background: var(--primary-soft);
+	color: var(--primary-strong);
+	border-color: #bfdbfe;
+}
+
+.chip.sub-hotspot {
+	background: var(--success-soft);
+	color: #047857;
+	border-color: #a7f3d0;
 }

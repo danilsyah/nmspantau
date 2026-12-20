@@ -13,6 +13,7 @@ import (
 
 	"nmsjaringanku/backend/internal/device"
 	"nmsjaringanku/backend/internal/metrics"
+	"nmsjaringanku/backend/internal/subscribers"
 )
 
 func TestParseCPUUsage(t *testing.T) {
@@ -395,5 +396,127 @@ func TestWorkerPrunesInterfacesWithSeparateRetention(t *testing.T) {
 	delta := interfaceStore.pruned[0].Sub(metricStore.pruned[0])
 	if delta < 4*24*time.Hour || delta > 6*24*time.Hour {
 		t.Fatalf("expected interface cutoff ~5 days newer than metric cutoff, got delta %v", delta)
+	}
+}
+
+type fakeSubscriberStore struct {
+	mu      sync.Mutex
+	synced  map[int64][]subscribers.SessionInput
+	pruned  int
+}
+
+func (f *fakeSubscriberStore) SyncDevice(_ context.Context, deviceID int64, _ time.Time, sessions []subscribers.SessionInput) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.synced == nil {
+		f.synced = make(map[int64][]subscribers.SessionInput)
+	}
+	f.synced[deviceID] = sessions
+	return nil
+}
+func (f *fakeSubscriberStore) PruneStaleSessions(context.Context, time.Time) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.pruned++
+	return 0, nil
+}
+func (f *fakeSubscriberStore) PruneCountsBefore(context.Context, time.Time) (int64, error) {
+	return 0, nil
+}
+func (f *fakeSubscriberStore) Snapshot(context.Context, subscribers.Filter) (subscribers.Snapshot, error) {
+	return subscribers.Snapshot{}, nil
+}
+func (f *fakeSubscriberStore) Summary(context.Context) (subscribers.Summary, error) {
+	return subscribers.Summary{}, nil
+}
+func (f *fakeSubscriberStore) EvaluateDropCandidates(context.Context, time.Duration, time.Duration) ([]subscribers.DropCandidate, error) {
+	return nil, nil
+}
+
+func TestParseMikrotikActiveSubscribers(t *testing.T) {
+	ppp := parseMikrotikPPPActive([]map[string]string{
+		{"name": "user1", "address": "10.10.0.2", "caller-id": "AA:BB:CC:DD:EE:01", "uptime": "1d2h3m4s", "service": "pppoe"},
+		{"name": "vpn-admin", "address": "10.99.0.2", "uptime": "5h", "service": "l2tp"},
+	})
+	if len(ppp) != 1 || ppp[0].Username != "user1" || ppp[0].UptimeSeconds != 86400+7200+180+4 {
+		t.Fatalf("unexpected ppp parsed: %+v", ppp)
+	}
+
+	hs := parseMikrotikHotspotActive([]map[string]string{
+		{"user": "voucher01", "address": "192.168.50.10", "mac-address": "11:22:33:44:55:66", "uptime": "15m30s", "bytes-in": "1000", "bytes-out": "2000"},
+	})
+	if len(hs) != 1 || hs[0].Username != "voucher01" || hs[0].UptimeSeconds != 930 || hs[0].InOctets == nil || *hs[0].InOctets != 1000 {
+		t.Fatalf("unexpected hotspot parsed: %+v", hs)
+	}
+}
+
+func TestWorkerSyncsRouterSubscribersAndComputesRates(t *testing.T) {
+	t0 := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	t1 := t0.Add(10 * time.Second)
+
+	devStore := &fakeDeviceStore{
+		devices: []device.Device{
+			{ID: 6, Name: "RO-X86", DeviceType: device.TypeRouter, ConnectionType: device.ConnectionAPI},
+			{ID: 15, Name: "SW-DIST", DeviceType: device.TypeSwitch, ConnectionType: device.ConnectionHTTP},
+		},
+	}
+	metricStore := &fakeMetricStore{}
+	subStore := &fakeSubscriberStore{}
+
+	poll := 0
+	poller := &fakePoller{
+		fn: func(dev device.Device) Sample {
+			if dev.ID != 6 {
+				return Sample{RecordedAt: t0, Reachable: true, SubscribersPolled: true}
+			}
+			poll++
+			if poll == 1 {
+				return Sample{
+					RecordedAt:        t0,
+					Reachable:         true,
+					SubscribersPolled: true,
+					Interfaces: []InterfaceSample{
+						{Name: "<pppoe-user1>", InOctets: uint64Ptr(1000), OutOctets: uint64Ptr(2000)},
+					},
+					Subscribers: []SubscriberSample{
+						{ServiceType: subscribers.ServicePPPoE, SessionKey: "user1@10.0.0.2", Username: "user1", UptimeSeconds: 100},
+						{ServiceType: subscribers.ServiceHotspot, SessionKey: "hs1@AA:BB", Username: "hs1", UptimeSeconds: 50, InOctets: uint64Ptr(500), OutOctets: uint64Ptr(1000)},
+					},
+				}
+			}
+			return Sample{
+				RecordedAt:        t1,
+				Reachable:         true,
+				SubscribersPolled: true,
+				Interfaces: []InterfaceSample{
+					{Name: "<pppoe-user1>", InOctets: uint64Ptr(126000), OutOctets: uint64Ptr(64500)}, // +125000B/10s=100000bps, +62500B/10s=50000bps
+				},
+				Subscribers: []SubscriberSample{
+					{ServiceType: subscribers.ServicePPPoE, SessionKey: "user1@10.0.0.2", Username: "user1", UptimeSeconds: 110},
+					{ServiceType: subscribers.ServiceHotspot, SessionKey: "hs1@AA:BB", Username: "hs1", UptimeSeconds: 60, InOctets: uint64Ptr(13000), OutOctets: uint64Ptr(26000)}, // +12500B/10s=10000bps, +25000B/10s=20000bps
+				},
+			}
+		},
+	}
+
+	worker := NewWorker(devStore, metricStore, poller, slog.New(slog.NewTextHandler(io.Discard, nil)), WorkerOptions{
+		Subscribers: subStore,
+	})
+
+	worker.RunOnce(context.Background())
+	worker.RunOnce(context.Background())
+
+	if _, switchSynced := subStore.synced[15]; switchSynced {
+		t.Fatalf("switch device 15 should not sync subscribers")
+	}
+	got := subStore.synced[6]
+	if len(got) != 2 {
+		t.Fatalf("expected 2 synced sessions on router 6, got %d", len(got))
+	}
+	if got[0].RxBps == nil || *got[0].RxBps != 100_000 || got[0].TxBps == nil || *got[0].TxBps != 50_000 {
+		t.Fatalf("unexpected PPPoE rates: rx=%v tx=%v", got[0].RxBps, got[0].TxBps)
+	}
+	if got[1].RxBps == nil || *got[1].RxBps != 10_000 || got[1].TxBps == nil || *got[1].TxBps != 20_000 {
+		t.Fatalf("unexpected Hotspot rates: rx=%v tx=%v", got[1].RxBps, got[1].TxBps)
 	}
 }

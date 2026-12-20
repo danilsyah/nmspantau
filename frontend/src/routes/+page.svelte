@@ -216,6 +216,28 @@
 	</article>
 </section>
 
+{#if data.subscriberSummary}
+	<a class="subscriber-summary-bar" href={resolve('/subscribers')}>
+		<div class="subscriber-summary-main">
+			<span class="subscriber-summary-eyebrow">Pelanggan Aktif</span>
+			<div class="subscriber-summary-counts">
+				<strong>{data.subscriberSummary.pppoe}</strong> PPPoE aktif
+				<span aria-hidden="true">·</span>
+				<strong>{data.subscriberSummary.hotspot}</strong> Hotspot aktif
+			</div>
+		</div>
+		<div class="subscriber-summary-meta">
+			<span class="chip">Total {data.subscriberSummary.total} sesi</span>
+			{#if data.subscriberSummary.unreachableRouters > 0}
+				<span class="status offline">
+					{data.subscriberSummary.unreachableRouters} router tidak terjangkau
+				</span>
+			{/if}
+			<span class="subscriber-summary-link">Lihat detail →</span>
+		</div>
+	</a>
+{/if}
+
 <section class="card traffic-card">
 	<div class="card-head">
 		<div>

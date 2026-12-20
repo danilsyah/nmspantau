@@ -119,7 +119,7 @@ export function pingStatusLabel(value: PingStatus): string {
 	return PING_STATUS_LABELS[value] ?? value;
 }
 
-export type AlertSource = 'onu' | 'interface' | 'anomaly';
+export type AlertSource = 'onu' | 'interface' | 'anomaly' | 'subscriber';
 export type AlertStatus = 'online' | 'offline' | 'anomaly';
 
 export interface AlertEvent {
@@ -143,7 +143,8 @@ export interface AlertEvent {
 export const ALERT_SOURCE_LABELS: Record<AlertSource, string> = {
 	onu: 'ONU',
 	interface: 'Interface',
-	anomaly: 'Anomali'
+	anomaly: 'Anomali',
+	subscriber: 'Pelanggan Aktif'
 };
 
 export const ALERT_STATUS_LABELS: Record<AlertStatus, string> = {
@@ -476,4 +477,71 @@ export interface LoginResult {
 export interface SessionInfo {
 	user: AuthUser;
 	permissions: string[];
+}
+
+export type SubscriberService = 'pppoe' | 'hotspot';
+export type SubscriberRange = '1h' | '6h' | '24h';
+
+export interface SubscriberSession {
+	deviceId: number;
+	deviceName: string;
+	serviceType: SubscriberService;
+	sessionKey: string;
+	username: string;
+	ipAddress: string;
+	callerId: string;
+	uptimeSeconds: number;
+	startedAt: string;
+	rxBps: number | null;
+	txBps: number | null;
+	recordedAt: string;
+}
+
+export interface SubscriberRouterStatus {
+	deviceId: number;
+	deviceName: string;
+	deviceStatus: DeviceStatus;
+	reachable: boolean;
+	lastSyncedAt: string | null;
+	stale: boolean;
+	pppoeCount: number;
+	hotspotCount: number;
+	totalCount: number;
+}
+
+export interface SubscriberTrendPoint {
+	recordedAt: string;
+	pppoeCount: number;
+	hotspotCount: number;
+	totalCount: number;
+}
+
+export interface SubscriberSummary {
+	total: number;
+	pppoe: number;
+	hotspot: number;
+	routerCount: number;
+	unreachableRouters: number;
+}
+
+export interface SubscriberSnapshot {
+	summary: SubscriberSummary;
+	routers: SubscriberRouterStatus[];
+	sessions: SubscriberSession[];
+	trend: SubscriberTrendPoint[];
+	range: SubscriberRange;
+	generatedAt: string;
+}
+
+export interface SubscriberAlertSettings {
+	enabled: boolean;
+	dropPercent: number;
+	minSessions: number;
+	updatedAt: string | null;
+}
+
+export interface SubscriberAlertSettingsInput {
+	enabled: boolean;
+	dropPercent: number;
+	minSessions: number;
 }

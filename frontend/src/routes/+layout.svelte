@@ -15,6 +15,9 @@
 
 	const isDashboard = $derived(pathname === '/');
 	const isOnus = $derived(pathname === '/onus' || pathname.startsWith('/onus/'));
+	const isSubscribers = $derived(
+		pathname === '/subscribers' || pathname.startsWith('/subscribers/')
+	);
 	const isAnomalies = $derived(pathname === '/anomalies' || pathname.startsWith('/anomalies/'));
 	const isAlerts = $derived(pathname === '/alerts' || pathname.startsWith('/alerts/'));
 	const isDevices = $derived(pathname === '/devices' || pathname.startsWith('/devices/'));
@@ -197,6 +200,28 @@
 							<path d="M5 12h14M12 5l7 7-7 7" stroke-linecap="round" stroke-linejoin="round" />
 						</svg>
 						ONU OLT
+					</a>
+				{/if}
+				{#if can('subscribers.view')}
+					<a
+						class="nav-item"
+						class:active={isSubscribers}
+						href={resolve('/subscribers')}
+						aria-current={isSubscribers ? 'page' : undefined}
+					>
+						<svg
+							width="17"
+							height="17"
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="2"
+						>
+							<path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2" stroke-linecap="round" />
+							<circle cx="9" cy="7" r="4" />
+							<path d="M22 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75" stroke-linecap="round" />
+						</svg>
+						Pelanggan Aktif
 					</a>
 				{/if}
 				{#if can('anomalies.view')}

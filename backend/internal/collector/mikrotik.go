@@ -16,6 +16,7 @@ import (
 	"github.com/go-routeros/routeros/v3"
 
 	"nmsjaringanku/backend/internal/device"
+	"nmsjaringanku/backend/internal/subscribers"
 )
 
 const maxMikrotikResponseBytes = 2 << 20
@@ -94,6 +95,36 @@ func (p *MikrotikPoller) pollAPI(ctx context.Context, dev device.Device, now tim
 		sample.CPUUsage, sample.MemUsage = parseMikrotikResource(resource.Re[0].Map)
 	}
 
+	var activePPPRows []map[string]string
+	pppPolled := false
+	if dev.DeviceType == device.TypeRouter {
+		if active, err := client.Run("/ppp/active/print", "=.proplist=.id,name,address,caller-id,uptime,service"); err == nil {
+			pppPolled = true
+			activePPPRows = make([]map[string]string, 0, len(active.Re))
+			for _, re := range active.Re {
+				activePPPRows = append(activePPPRows, re.Map)
+			}
+		}
+
+		var hotspotRows []map[string]string
+		hotspotPolled := false
+		if hs, err := client.Run("/ip/hotspot/active/print", "=.proplist=.id,user,address,mac-address,uptime,bytes-in,bytes-out"); err == nil {
+			hotspotPolled = true
+			hotspotRows = make([]map[string]string, 0, len(hs.Re))
+			for _, re := range hs.Re {
+				hotspotRows = append(hotspotRows, re.Map)
+			}
+		}
+
+		if pppPolled || hotspotPolled {
+			sample.SubscribersPolled = true
+			sample.Subscribers = append(
+				parseMikrotikPPPActive(activePPPRows),
+				parseMikrotikHotspotActive(hotspotRows)...,
+			)
+		}
+	}
+
 	if ifaces, err := client.Run("/interface/print"); err == nil {
 		rows := make([]map[string]string, 0, len(ifaces.Re))
 		for _, re := range ifaces.Re {
@@ -101,13 +132,16 @@ func (p *MikrotikPoller) pollAPI(ctx context.Context, dev device.Device, now tim
 		}
 		sample.Interfaces = collectMikrotikInterfaces(rows)
 		if hasPPPoEInterfaces(sample.Interfaces) {
-			var activeRows, secretRows []map[string]string
-			if active, err := client.Run("/ppp/active/print", "=.proplist=name,caller-id"); err == nil {
-				activeRows = make([]map[string]string, 0, len(active.Re))
-				for _, re := range active.Re {
-					activeRows = append(activeRows, re.Map)
+			activeRows := activePPPRows
+			if !pppPolled {
+				if active, err := client.Run("/ppp/active/print", "=.proplist=name,caller-id"); err == nil {
+					activeRows = make([]map[string]string, 0, len(active.Re))
+					for _, re := range active.Re {
+						activeRows = append(activeRows, re.Map)
+					}
 				}
 			}
+			var secretRows []map[string]string
 			if secrets, err := client.Run("/ppp/secret/print", "=.proplist=name,caller-id,last-caller-id"); err == nil {
 				secretRows = make([]map[string]string, 0, len(secrets.Re))
 				for _, re := range secrets.Re {
@@ -193,6 +227,38 @@ func (p *MikrotikPoller) pollHTTP(ctx context.Context, dev device.Device, now ti
 	}
 	sample.CPUUsage, sample.MemUsage = parseMikrotikResource(stringifyMap(resource))
 
+	var activePPPRows []map[string]string
+	pppPolled := false
+	if dev.DeviceType == device.TypeRouter {
+		var activeRaw []map[string]any
+		if err := p.getREST(ctx, baseURL+"/rest/ppp/active", dev, &activeRaw); err == nil {
+			pppPolled = true
+			activePPPRows = make([]map[string]string, 0, len(activeRaw))
+			for _, item := range activeRaw {
+				activePPPRows = append(activePPPRows, stringifyMap(item))
+			}
+		}
+
+		var hotspotRaw []map[string]any
+		var hotspotRows []map[string]string
+		hotspotPolled := false
+		if err := p.getREST(ctx, baseURL+"/rest/ip/hotspot/active", dev, &hotspotRaw); err == nil {
+			hotspotPolled = true
+			hotspotRows = make([]map[string]string, 0, len(hotspotRaw))
+			for _, item := range hotspotRaw {
+				hotspotRows = append(hotspotRows, stringifyMap(item))
+			}
+		}
+
+		if pppPolled || hotspotPolled {
+			sample.SubscribersPolled = true
+			sample.Subscribers = append(
+				parseMikrotikPPPActive(activePPPRows),
+				parseMikrotikHotspotActive(hotspotRows)...,
+			)
+		}
+	}
+
 	var ifaces []map[string]any
 	if err := p.getREST(ctx, baseURL+"/rest/interface", dev, &ifaces); err == nil {
 		rows := make([]map[string]string, 0, len(ifaces))
@@ -201,14 +267,18 @@ func (p *MikrotikPoller) pollHTTP(ctx context.Context, dev device.Device, now ti
 		}
 		sample.Interfaces = collectMikrotikInterfaces(rows)
 		if hasPPPoEInterfaces(sample.Interfaces) {
-			var activeRaw, secretRaw []map[string]any
-			var activeRows, secretRows []map[string]string
-			if err := p.getREST(ctx, baseURL+"/rest/ppp/active", dev, &activeRaw); err == nil {
-				activeRows = make([]map[string]string, 0, len(activeRaw))
-				for _, item := range activeRaw {
-					activeRows = append(activeRows, stringifyMap(item))
+			activeRows := activePPPRows
+			if !pppPolled {
+				var activeRaw []map[string]any
+				if err := p.getREST(ctx, baseURL+"/rest/ppp/active", dev, &activeRaw); err == nil {
+					activeRows = make([]map[string]string, 0, len(activeRaw))
+					for _, item := range activeRaw {
+						activeRows = append(activeRows, stringifyMap(item))
+					}
 				}
 			}
+			var secretRaw []map[string]any
+			var secretRows []map[string]string
 			if err := p.getREST(ctx, baseURL+"/rest/ppp/secret", dev, &secretRaw); err == nil {
 				secretRows = make([]map[string]string, 0, len(secretRaw))
 				for _, item := range secretRaw {
@@ -452,4 +522,74 @@ func stringifyMap(raw map[string]any) map[string]string {
 		}
 	}
 	return out
+}
+
+func parseMikrotikPPPActive(rows []map[string]string) []SubscriberSample {
+	samples := make([]SubscriberSample, 0, len(rows))
+	for _, row := range rows {
+		service := strings.ToLower(strings.TrimSpace(row["service"]))
+		if service != "" && service != "pppoe" && service != "any" {
+			continue
+		}
+		user := strings.TrimSpace(row["name"])
+		if user == "" {
+			continue
+		}
+		ip := strings.TrimSpace(row["address"])
+		callerID := strings.TrimSpace(row["caller-id"])
+		key := user
+		if ip != "" {
+			key = user + "@" + ip
+		}
+		samples = append(samples, SubscriberSample{
+			ServiceType:   subscribers.ServicePPPoE,
+			SessionKey:    key,
+			Username:      user,
+			IPAddress:     ip,
+			CallerID:      callerID,
+			UptimeSeconds: subscribers.ParseRouterOSUptime(row["uptime"]),
+		})
+	}
+	return samples
+}
+
+func parseMikrotikHotspotActive(rows []map[string]string) []SubscriberSample {
+	samples := make([]SubscriberSample, 0, len(rows))
+	for _, row := range rows {
+		user := strings.TrimSpace(row["user"])
+		if user == "" {
+			continue
+		}
+		ip := strings.TrimSpace(row["address"])
+		mac := strings.TrimSpace(row["mac-address"])
+		key := user
+		switch {
+		case mac != "":
+			key = user + "@" + mac
+		case ip != "":
+			key = user + "@" + ip
+		}
+		var inPtr, outPtr *uint64
+		if rawIn := strings.TrimSpace(row["bytes-in"]); rawIn != "" {
+			if v, err := strconv.ParseUint(rawIn, 10, 64); err == nil {
+				inPtr = uint64Ptr(v)
+			}
+		}
+		if rawOut := strings.TrimSpace(row["bytes-out"]); rawOut != "" {
+			if v, err := strconv.ParseUint(rawOut, 10, 64); err == nil {
+				outPtr = uint64Ptr(v)
+			}
+		}
+		samples = append(samples, SubscriberSample{
+			ServiceType:   subscribers.ServiceHotspot,
+			SessionKey:    key,
+			Username:      user,
+			IPAddress:     ip,
+			CallerID:      mac,
+			UptimeSeconds: subscribers.ParseRouterOSUptime(row["uptime"]),
+			InOctets:      inPtr,
+			OutOctets:     outPtr,
+		})
+	}
+	return samples
 }

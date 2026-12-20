@@ -109,6 +109,7 @@
 		{ value: 'all', label: 'Semua sumber' },
 		{ value: 'onu', label: 'ONU' },
 		{ value: 'interface', label: 'Interface' },
+		{ value: 'subscriber', label: 'Pelanggan Aktif' },
 		{ value: 'anomaly', label: 'Anomali' }
 	];
 	const statusFilters: { value: 'all' | AlertStatus; label: string }[] = [

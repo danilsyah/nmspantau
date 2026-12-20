@@ -4,9 +4,16 @@ import {
 	listInterfaces,
 	listDevicePingHealth,
 	listTraffic,
-	listDeviceTraffic
+	listDeviceTraffic,
+	getSubscribersSummary
 } from '#lib/server/api';
-import type { Device, InterfaceInfo, PingDeviceTargetHealth, TrafficPoint } from '#lib/types';
+import type {
+	Device,
+	InterfaceInfo,
+	PingDeviceTargetHealth,
+	SubscriberSummary,
+	TrafficPoint
+} from '#lib/types';
 
 const ranges = ['1h', '6h', '24h'];
 const rangeLabels: Record<string, string> = { '1h': '1 jam', '6h': '6 jam', '24h': '24 jam' };
@@ -22,10 +29,11 @@ export const load: PageServerLoad = async ({ url }) => {
 	let interfaces: InterfaceInfo[] = [];
 	let traffic: TrafficPoint[] = [];
 	let pingHealth: PingDeviceTargetHealth[] = [];
+	let subscriberSummary: SubscriberSummary | null = null;
 	let apiError: string | null = null;
 
 	try {
-		const [deviceRows, interfaceRows, trafficRows, healthRows] = await Promise.all([
+		const [deviceRows, interfaceRows, trafficRows, healthRows, subSummary] = await Promise.all([
 			listDevices(),
 			device > 0
 				? listInterfaces(device).catch(() => [] as InterfaceInfo[])
@@ -33,12 +41,14 @@ export const load: PageServerLoad = async ({ url }) => {
 			(device > 0 ? listDeviceTraffic(device, iface, range) : listTraffic(range)).catch(
 				() => [] as TrafficPoint[]
 			),
-			listDevicePingHealth().catch(() => [] as PingDeviceTargetHealth[])
+			listDevicePingHealth().catch(() => [] as PingDeviceTargetHealth[]),
+			getSubscribersSummary().catch(() => null)
 		]);
 		devices = deviceRows;
 		interfaces = interfaceRows;
 		traffic = trafficRows;
 		pingHealth = healthRows;
+		subscriberSummary = subSummary;
 	} catch (err) {
 		console.error('Gagal memuat data dashboard:', err);
 		apiError = 'Tidak dapat terhubung ke API monitoring. Pastikan service api berjalan.';
@@ -49,6 +59,7 @@ export const load: PageServerLoad = async ({ url }) => {
 		interfaces,
 		traffic,
 		pingHealth,
+		subscriberSummary,
 		range,
 		rangeLabels,
 		device,

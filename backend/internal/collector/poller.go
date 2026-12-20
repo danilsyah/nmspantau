@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"nmsjaringanku/backend/internal/device"
+	"nmsjaringanku/backend/internal/subscribers"
 )
 
 // Operational states reported by SNMP ifOperStatus and RouterOS interfaces.
@@ -24,18 +25,32 @@ type InterfaceSample struct {
 	CallerID  string
 }
 
+// SubscriberSample holds one active PPPoE or Hotspot session from a router poll.
+type SubscriberSample struct {
+	ServiceType   subscribers.ServiceType
+	SessionKey    string
+	Username      string
+	IPAddress     string
+	CallerID      string
+	UptimeSeconds uint64
+	InOctets      *uint64
+	OutOctets     *uint64
+}
+
 // Sample represents the raw telemetry collected from a single device poll.
 type Sample struct {
-	RecordedAt  time.Time
-	Reachable   bool
-	LatencyMS   *int64
-	CPUUsage    *float64
-	MemUsage    *float64
-	IfInOctets  *uint64
-	IfOutOctets *uint64
-	Interfaces  []InterfaceSample
-	PacketLoss  *float64
-	Message     string
+	RecordedAt        time.Time
+	Reachable         bool
+	LatencyMS         *int64
+	CPUUsage          *float64
+	MemUsage          *float64
+	IfInOctets        *uint64
+	IfOutOctets       *uint64
+	Interfaces        []InterfaceSample
+	Subscribers       []SubscriberSample
+	SubscribersPolled bool
+	PacketLoss        *float64
+	Message           string
 }
 
 // Poller collects one telemetry sample for a configured device.

@@ -2,15 +2,17 @@ import { fail } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import {
 	ApiError,
+	getSubscriberAlertSettings,
 	getTelegramSettings,
 	getWhatsAppSettings,
+	saveSubscriberAlertSettings,
 	saveTelegramSettings,
 	saveWhatsAppSettings,
 	testTelegramGateway,
 	testWhatsAppGateway
 } from '#lib/server/api';
 
-type Channel = 'whatsapp' | 'telegram';
+type Channel = 'whatsapp' | 'telegram' | 'subscriber';
 
 type NotificationFormState = {
 	channel: Channel;
@@ -19,6 +21,8 @@ type NotificationFormState = {
 	fields: Record<string, string>;
 	groupId: string;
 	chatId: string;
+	dropPercent?: number;
+	minSessions?: number;
 };
 
 function formState(partial: Partial<NotificationFormState> = {}): NotificationFormState {
@@ -47,10 +51,20 @@ export const load: PageServerLoad = async ({ url }) => {
 	const initialChannel: Channel = requestedChannel === 'telegram' ? 'telegram' : 'whatsapp';
 
 	try {
-		const [whatsapp, telegram] = await Promise.all([getWhatsAppSettings(), getTelegramSettings()]);
+		const [whatsapp, telegram, subscriberAlert] = await Promise.all([
+			getWhatsAppSettings(),
+			getTelegramSettings(),
+			getSubscriberAlertSettings().catch(() => ({
+				enabled: true,
+				dropPercent: 20,
+				minSessions: 10,
+				updatedAt: null
+			}))
+		]);
 		return {
 			whatsapp,
 			telegram,
+			subscriberAlert,
 			initialChannel,
 			apiError: ''
 		};
@@ -59,6 +73,7 @@ export const load: PageServerLoad = async ({ url }) => {
 		return {
 			whatsapp: null,
 			telegram: null,
+			subscriberAlert: null,
 			initialChannel,
 			apiError:
 				'Tidak dapat memuat pengaturan notifikasi. Pastikan service api berjalan, lalu muat ulang halaman.'
@@ -177,6 +192,54 @@ export const actions: Actions = {
 			return fail(
 				502,
 				formState({ channel: 'telegram', error: 'API tidak dapat dihubungi. Coba lagi.' })
+			);
+		}
+	},
+
+	saveSubscriberAlert: async ({ request }) => {
+		const form = await request.formData();
+		const enabled = checkbox(form, 'enabled');
+		const dropPercent = Number(text(form, 'dropPercent'));
+		const minSessions = Number(text(form, 'minSessions'));
+
+		try {
+			const settings = await saveSubscriberAlertSettings({
+				enabled,
+				dropPercent: Number.isFinite(dropPercent) ? Math.round(dropPercent) : 20,
+				minSessions: Number.isFinite(minSessions) ? Math.round(minSessions) : 10
+			});
+			return formState({
+				channel: 'subscriber',
+				success: settings.enabled
+					? `Ambang notifikasi penurunan massal disimpan (≥ ${settings.dropPercent}%, min. ${settings.minSessions} sesi).`
+					: 'Notifikasi penurunan massal pelanggan dinonaktifkan.',
+				dropPercent: settings.dropPercent,
+				minSessions: settings.minSessions
+			});
+		} catch (err) {
+			if (err instanceof ApiError) {
+				const status = err.status >= 400 && err.status < 500 ? err.status : 502;
+				return fail(
+					status,
+					formState({
+						channel: 'subscriber',
+						error: err.message,
+						fields: err.fields,
+						dropPercent,
+						minSessions
+					})
+				);
+			}
+
+			console.error('Gagal menyimpan pengaturan notifikasi pelanggan:', err);
+			return fail(
+				502,
+				formState({
+					channel: 'subscriber',
+					error: 'API tidak dapat dihubungi. Coba lagi.',
+					dropPercent,
+					minSessions
+				})
 			);
 		}
 	}

@@ -10,19 +10,21 @@ import (
 
 	"nmsjaringanku/backend/internal/anomaly"
 	"nmsjaringanku/backend/internal/appsettings"
+	"nmsjaringanku/backend/internal/subscribers"
 )
 
 type SourceType string
 
 const (
-	SourceONU       SourceType = "onu"
-	SourceInterface SourceType = "interface"
-	SourceAnomaly   SourceType = "anomaly"
+	SourceONU        SourceType = "onu"
+	SourceInterface  SourceType = "interface"
+	SourceAnomaly    SourceType = "anomaly"
+	SourceSubscriber SourceType = "subscriber"
 )
 
 func (s SourceType) Valid() bool {
 	switch s {
-	case SourceONU, SourceInterface, SourceAnomaly:
+	case SourceONU, SourceInterface, SourceAnomaly, SourceSubscriber:
 		return true
 	default:
 		return false
@@ -238,6 +240,75 @@ func anomalyWindowLabel(window anomaly.Window) string {
 	default:
 		return "24 jam terakhir"
 	}
+}
+
+// BuildSubscriberDropMessageWithBrand renders a notification for a mass drop in
+// active PPPoE or Hotspot sessions on one router.
+func BuildSubscriberDropMessageWithBrand(
+	deviceName string,
+	service subscribers.ServiceType,
+	currentCount, peakCount, thresholdPct, minSessions int,
+	brand string,
+	at time.Time,
+) string {
+	brand = strings.TrimSpace(brand)
+	if brand == "" {
+		brand = appsettings.DefaultBrandName
+	}
+	serviceLabel := subscribers.ServiceLabel(service)
+	dropPct := 0.0
+	if peakCount > 0 {
+		dropPct = float64(peakCount-currentCount) * 100.0 / float64(peakCount)
+	}
+	local := at.In(jakarta)
+	timestamp := fmt.Sprintf(
+		"%02d %s %d %02d.%02d WIB",
+		local.Day(), monthNames[local.Month()-1], local.Year(), local.Hour(), local.Minute(),
+	)
+
+	lines := []string{
+		fmt.Sprintf("🚨 [%s] Penurunan Massal %s", brand, serviceLabel),
+		fmt.Sprintf("🖥️ Perangkat: %s", deviceName),
+		fmt.Sprintf("👥 Layanan: %s Aktif", serviceLabel),
+		fmt.Sprintf("📉 Jumlah aktif: %d dari %d sesi (-%.1f%%)", currentCount, peakCount, dropPct),
+		fmt.Sprintf("🎯 Ambang: turun ≥ %d%% dari puncak 5 menit terakhir (min. %d sesi)", thresholdPct, minSessions),
+		fmt.Sprintf("🕒 Waktu: %s", timestamp),
+	}
+	return strings.Join(lines, "\n")
+}
+
+// BuildSubscriberRecoveredMessageWithBrand renders a recovery notification once
+// active sessions return to >= 90% of the pre-drop baseline.
+func BuildSubscriberRecoveredMessageWithBrand(
+	deviceName string,
+	service subscribers.ServiceType,
+	currentCount, baselinePeak int,
+	brand string,
+	at time.Time,
+) string {
+	brand = strings.TrimSpace(brand)
+	if brand == "" {
+		brand = appsettings.DefaultBrandName
+	}
+	serviceLabel := subscribers.ServiceLabel(service)
+	ratioPct := 100.0
+	if baselinePeak > 0 {
+		ratioPct = float64(currentCount) * 100.0 / float64(baselinePeak)
+	}
+	local := at.In(jakarta)
+	timestamp := fmt.Sprintf(
+		"%02d %s %d %02d.%02d WIB",
+		local.Day(), monthNames[local.Month()-1], local.Year(), local.Hour(), local.Minute(),
+	)
+
+	lines := []string{
+		fmt.Sprintf("✅ [%s] Pelanggan %s Pulih", brand, serviceLabel),
+		fmt.Sprintf("🖥️ Perangkat: %s", deviceName),
+		fmt.Sprintf("👥 Layanan: %s Aktif", serviceLabel),
+		fmt.Sprintf("📈 Jumlah aktif: %d dari %d sesi (%.1f%%)", currentCount, baselinePeak, ratioPct),
+		fmt.Sprintf("🕒 Waktu: %s", timestamp),
+	}
+	return strings.Join(lines, "\n")
 }
 
 func metricType(source SourceType) string {

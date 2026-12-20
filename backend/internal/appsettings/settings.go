@@ -15,9 +15,48 @@ import (
 // saved yet. DefaultBrandName is used in notification headers when no custom
 // WiFi brand name has been saved yet.
 const (
-	DefaultAppName   = "Jaringanku"
-	DefaultBrandName = "RT/RWNet"
+	DefaultAppName                   = "Jaringanku"
+	DefaultBrandName                 = "RT/RWNet"
+	DefaultSubscriberDropEnabled     = true
+	DefaultSubscriberDropPercent     = 20
+	DefaultSubscriberDropMinSessions = 10
 )
+
+type SubscriberAlertSettings struct {
+	Enabled     bool
+	DropPercent int
+	MinSessions int
+	UpdatedAt   *time.Time
+}
+
+type SubscriberAlertInput struct {
+	Enabled     bool `json:"enabled"`
+	DropPercent int  `json:"dropPercent"`
+	MinSessions int  `json:"minSessions"`
+}
+
+func (in SubscriberAlertInput) Validate() error {
+	fields := make(map[string]string)
+	if in.DropPercent < 5 || in.DropPercent > 90 {
+		fields["dropPercent"] = "Ambang penurunan harus antara 5% hingga 90%."
+	}
+	if in.MinSessions < 1 || in.MinSessions > 100000 {
+		fields["minSessions"] = "Minimal sesi aktif harus antara 1 hingga 100.000."
+	}
+	if len(fields) > 0 {
+		return &ValidationError{Fields: fields}
+	}
+	return nil
+}
+
+type SubscriberAlertReader interface {
+	GetSubscriberAlert(ctx context.Context) (SubscriberAlertSettings, error)
+}
+
+type SubscriberAlertStore interface {
+	SubscriberAlertReader
+	SaveSubscriberAlert(ctx context.Context, settings SubscriberAlertSettings) error
+}
 
 const (
 	minNameLength = 2
@@ -147,6 +186,66 @@ func (s *MySQLStore) Save(ctx context.Context, settings Settings) error {
 	)
 	if err != nil {
 		return fmt.Errorf("save app settings: %w", err)
+	}
+	return nil
+}
+
+func (s *MySQLStore) GetSubscriberAlert(ctx context.Context) (SubscriberAlertSettings, error) {
+	var (
+		enabled     bool
+		dropPercent int
+		minSessions int
+		updatedAt   sql.NullTime
+	)
+	err := s.db.QueryRowContext(ctx,
+		`SELECT subscriber_drop_enabled, subscriber_drop_percent, subscriber_drop_min_sessions, updated_at
+		 FROM app_settings WHERE id = 1`,
+	).Scan(&enabled, &dropPercent, &minSessions, &updatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return SubscriberAlertSettings{
+			Enabled:     DefaultSubscriberDropEnabled,
+			DropPercent: DefaultSubscriberDropPercent,
+			MinSessions: DefaultSubscriberDropMinSessions,
+		}, nil
+	}
+	if err != nil {
+		return SubscriberAlertSettings{}, fmt.Errorf("get subscriber alert settings: %w", err)
+	}
+	if dropPercent < 5 || dropPercent > 90 {
+		dropPercent = DefaultSubscriberDropPercent
+	}
+	if minSessions < 1 {
+		minSessions = DefaultSubscriberDropMinSessions
+	}
+	out := SubscriberAlertSettings{
+		Enabled:     enabled,
+		DropPercent: dropPercent,
+		MinSessions: minSessions,
+	}
+	if updatedAt.Valid {
+		at := updatedAt.Time
+		out.UpdatedAt = &at
+	}
+	return out, nil
+}
+
+func (s *MySQLStore) SaveSubscriberAlert(ctx context.Context, settings SubscriberAlertSettings) error {
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO app_settings (id, app_name, brand_name, subscriber_drop_enabled, subscriber_drop_percent, subscriber_drop_min_sessions)
+		 VALUES (1, ?, ?, ?, ?, ?)
+		 ON DUPLICATE KEY UPDATE
+		     subscriber_drop_enabled = VALUES(subscriber_drop_enabled),
+		     subscriber_drop_percent = VALUES(subscriber_drop_percent),
+		     subscriber_drop_min_sessions = VALUES(subscriber_drop_min_sessions),
+		     updated_at = CURRENT_TIMESTAMP`,
+		DefaultAppName,
+		DefaultBrandName,
+		settings.Enabled,
+		settings.DropPercent,
+		settings.MinSessions,
+	)
+	if err != nil {
+		return fmt.Errorf("save subscriber alert settings: %w", err)
 	}
 	return nil
 }

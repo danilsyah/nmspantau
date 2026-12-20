@@ -21,8 +21,9 @@ const (
 	PermissionDevicesView   = "devices.view"
 	PermissionDevicesManage = "devices.manage"
 	PermissionOnusView      = "onus.view"
-	PermissionOnusManage    = "onus.manage"
-	PermissionAlertsView    = "alerts.view"
+	PermissionOnusManage      = "onus.manage"
+	PermissionSubscribersView = "subscribers.view"
+	PermissionAlertsView      = "alerts.view"
 	PermissionAnomaliesView = "anomalies.view"
 	PermissionSettingsView  = "settings.view"
 	PermissionSettingsMgmt  = "settings.manage"
@@ -63,6 +64,7 @@ var Permissions = []Permission{
 	{Code: PermissionDevicesManage, Name: "Kelola Perangkat", Group: "Monitoring", Description: "Menambah, mengubah, menghapus, dan menguji koneksi perangkat."},
 	{Code: PermissionOnusView, Name: "Lihat ONU OLT", Group: "Monitoring", Description: "Melihat daftar ONU pada perangkat OLT."},
 	{Code: PermissionOnusManage, Name: "Kelola ONU OLT", Group: "Monitoring", Description: "Menyinkronkan ONU dan mengubah alias ONU."},
+	{Code: PermissionSubscribersView, Name: "Lihat Pelanggan Aktif", Group: "Monitoring", Description: "Melihat daftar pelanggan PPPoE & Hotspot aktif, durasi uptime, dan grafik tren."},
 	{Code: PermissionAlertsView, Name: "Lihat Notifikasi", Group: "Monitoring", Description: "Melihat riwayat notifikasi ONU, interface, dan anomali."},
 	{Code: PermissionAnomaliesView, Name: "Lihat Anomali", Group: "Monitoring", Description: "Melihat laporan anomali flapping dan intermitten."},
 	{Code: PermissionSettingsView, Name: "Lihat Pengaturan", Group: "Pengaturan", Description: "Melihat pengaturan umum, brand, dan kanal notifikasi."},

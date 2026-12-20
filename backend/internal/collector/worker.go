@@ -3,12 +3,14 @@ package collector
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
 	"nmsjaringanku/backend/internal/device"
 	"nmsjaringanku/backend/internal/metrics"
 	"nmsjaringanku/backend/internal/oltonu"
+	"nmsjaringanku/backend/internal/subscribers"
 )
 
 type counterSnapshot struct {
@@ -22,6 +24,16 @@ type interfaceKey struct {
 	name     string
 }
 
+type subscriberKey struct {
+	deviceID   int64
+	sessionKey string
+}
+
+type ratePair struct {
+	rxBps *uint64
+	txBps *uint64
+}
+
 type WorkerOptions struct {
 	Interval           time.Duration
 	Timeout            time.Duration
@@ -29,6 +41,7 @@ type WorkerOptions struct {
 	Retention          time.Duration
 	InterfaceRetention time.Duration
 	Interfaces         metrics.InterfaceStore
+	Subscribers        subscribers.Store
 	OLTStore           oltonu.Store
 	OLTPoller          oltonu.Poller
 	OLTTimeout         time.Duration
@@ -38,16 +51,17 @@ type WorkerOptions struct {
 // throughput rates, stores telemetry in network_metrics, and updates device
 // online/offline status.
 type Worker struct {
-	devices     device.Store
-	metrics     metrics.Store
-	interfaces  metrics.InterfaceStore
-	oltStore    oltonu.Store
-	oltPoller   oltonu.Poller
-	poller      Poller
-	logger      *slog.Logger
-	interval    time.Duration
-	timeout     time.Duration
-	oltTimeout  time.Duration
+	devices            device.Store
+	metrics            metrics.Store
+	interfaces         metrics.InterfaceStore
+	subscribers        subscribers.Store
+	oltStore           oltonu.Store
+	oltPoller          oltonu.Poller
+	poller             Poller
+	logger             *slog.Logger
+	interval           time.Duration
+	timeout            time.Duration
+	oltTimeout         time.Duration
 	concurrency        int
 	retention          time.Duration
 	interfaceRetention time.Duration
@@ -56,6 +70,7 @@ type Worker struct {
 	lastCounters           map[int64]counterSnapshot
 	lastInterfaceCounters  map[interfaceKey]counterSnapshot
 	lastInterfaceCallerIDs map[interfaceKey]string
+	lastHotspotCounters    map[subscriberKey]counterSnapshot
 	oltInFlight            map[int64]bool
 	lastPrunedAt           time.Time
 }
@@ -93,6 +108,7 @@ func NewWorker(devices device.Store, metricStore metrics.Store, poller Poller, l
 		devices:                devices,
 		metrics:                metricStore,
 		interfaces:             opts.Interfaces,
+		subscribers:            opts.Subscribers,
 		oltStore:               opts.OLTStore,
 		oltPoller:              opts.OLTPoller,
 		poller:                 poller,
@@ -106,6 +122,7 @@ func NewWorker(devices device.Store, metricStore metrics.Store, poller Poller, l
 		lastCounters:           make(map[int64]counterSnapshot),
 		lastInterfaceCounters:  make(map[interfaceKey]counterSnapshot),
 		lastInterfaceCallerIDs: make(map[interfaceKey]string),
+		lastHotspotCounters:    make(map[subscriberKey]counterSnapshot),
 		oltInFlight:            make(map[int64]bool),
 	}
 }
@@ -170,6 +187,12 @@ func (w *Worker) RunOnce(ctx context.Context) {
 		wg.Wait()
 	}
 
+	if w.subscribers != nil && ctx.Err() == nil {
+		if _, err := w.subscribers.PruneStaleSessions(ctx, time.Now().UTC().Add(-subscribers.StaleThreshold)); err != nil {
+			w.logger.Error("failed to prune stale subscriber sessions", "error", err)
+		}
+	}
+
 	w.pruneExpired(ctx)
 }
 
@@ -216,7 +239,11 @@ func (w *Worker) pollDevice(ctx context.Context, dev device.Device) {
 	}
 
 	if sample.Reachable {
-		w.recordInterfaces(ctx, dev.ID, sample.Interfaces, recordedAt)
+		pppoeRates := w.recordInterfaces(ctx, dev.ID, sample.Interfaces, recordedAt)
+		if sample.SubscribersPolled && dev.DeviceType == device.TypeRouter &&
+			(dev.ConnectionType == device.ConnectionAPI || dev.ConnectionType == device.ConnectionHTTP) {
+			w.recordSubscribers(ctx, dev.ID, sample.Subscribers, pppoeRates, recordedAt)
+		}
 		if dev.DeviceType == device.TypeOLT && dev.ConnectionType == device.ConnectionSNMP {
 			w.triggerOLTONUPoll(ctx, dev)
 		}
@@ -269,11 +296,12 @@ func (w *Worker) saveCounter(deviceID int64, snap counterSnapshot) {
 // recordInterfaces stores one counter row per interface so the UI can chart a
 // single port instead of only the device-wide aggregate. Rates are derived
 // from the previous sample of the same interface, keyed by device and name.
-func (w *Worker) recordInterfaces(ctx context.Context, deviceID int64, samples []InterfaceSample, recordedAt time.Time) {
-	if w.interfaces == nil || len(samples) == 0 {
-		return
+func (w *Worker) recordInterfaces(ctx context.Context, deviceID int64, samples []InterfaceSample, recordedAt time.Time) map[string]ratePair {
+	if len(samples) == 0 {
+		return nil
 	}
 
+	pppoeRates := make(map[string]ratePair)
 	inputs := make([]metrics.InterfaceRecordInput, 0, len(samples))
 	for _, sample := range samples {
 		if sample.Name == "" {
@@ -302,6 +330,10 @@ func (w *Worker) recordInterfaces(ctx context.Context, deviceID int64, samples [
 		}
 		w.mu.Unlock()
 
+		if pppoeUser := pppoeUsernameFromInterface(sample.Name); pppoeUser != "" {
+			pppoeRates[strings.ToLower(pppoeUser)] = ratePair{rxBps: rxBps, txBps: txBps}
+		}
+
 		inputs = append(inputs, metrics.InterfaceRecordInput{
 			DeviceID:   deviceID,
 			Name:       sample.Name,
@@ -315,8 +347,79 @@ func (w *Worker) recordInterfaces(ctx context.Context, deviceID int64, samples [
 		})
 	}
 
-	if err := w.interfaces.RecordBatch(ctx, inputs); err != nil {
-		w.logger.Error("failed to record interface metrics", "device_id", deviceID, "error", err)
+	if w.interfaces != nil {
+		if err := w.interfaces.RecordBatch(ctx, inputs); err != nil {
+			w.logger.Error("failed to record interface metrics", "device_id", deviceID, "error", err)
+		}
+	}
+	return pppoeRates
+}
+
+func (w *Worker) recordSubscribers(
+	ctx context.Context,
+	deviceID int64,
+	samples []SubscriberSample,
+	pppoeRates map[string]ratePair,
+	recordedAt time.Time,
+) {
+	if w.subscribers == nil {
+		return
+	}
+
+	activeHotspotKeys := make(map[subscriberKey]struct{})
+	inputs := make([]subscribers.SessionInput, 0, len(samples))
+
+	for _, sample := range samples {
+		var rxBps, txBps *uint64
+		switch sample.ServiceType {
+		case subscribers.ServicePPPoE:
+			if rate, ok := pppoeRates[strings.ToLower(sample.Username)]; ok {
+				rxBps = rate.rxBps
+				txBps = rate.txBps
+			}
+		case subscribers.ServiceHotspot:
+			key := subscriberKey{deviceID: deviceID, sessionKey: sample.SessionKey}
+			activeHotspotKeys[key] = struct{}{}
+			w.mu.Lock()
+			prev, ok := w.lastHotspotCounters[key]
+			w.lastHotspotCounters[key] = counterSnapshot{
+				recordedAt:  recordedAt,
+				ifInOctets:  sample.InOctets,
+				ifOutOctets: sample.OutOctets,
+			}
+			w.mu.Unlock()
+			if ok {
+				rxBps = metrics.ComputeThroughputBps(prev.ifInOctets, sample.InOctets, prev.recordedAt, recordedAt)
+				txBps = metrics.ComputeThroughputBps(prev.ifOutOctets, sample.OutOctets, prev.recordedAt, recordedAt)
+			}
+		}
+
+		inputs = append(inputs, subscribers.SessionInput{
+			ServiceType:   sample.ServiceType,
+			SessionKey:    sample.SessionKey,
+			Username:      sample.Username,
+			IPAddress:     sample.IPAddress,
+			CallerID:      sample.CallerID,
+			UptimeSeconds: sample.UptimeSeconds,
+			StartedAt:     recordedAt.Add(-time.Duration(sample.UptimeSeconds) * time.Second),
+			RxBps:         rxBps,
+			TxBps:         txBps,
+		})
+	}
+
+	// Evict disconnected hotspot counter entries for this device so memory stays bounded.
+	w.mu.Lock()
+	for k := range w.lastHotspotCounters {
+		if k.deviceID == deviceID {
+			if _, stillActive := activeHotspotKeys[k]; !stillActive {
+				delete(w.lastHotspotCounters, k)
+			}
+		}
+	}
+	w.mu.Unlock()
+
+	if err := w.subscribers.SyncDevice(ctx, deviceID, recordedAt, inputs); err != nil {
+		w.logger.Error("failed to sync subscriber sessions", "device_id", deviceID, "error", err)
 	}
 }
 
@@ -381,6 +484,13 @@ func (w *Worker) pruneExpired(ctx context.Context) {
 		}
 		if deleted > 0 {
 			w.logger.Info("pruned expired metrics", "deleted", deleted)
+		}
+		if w.subscribers != nil {
+			if subDeleted, subErr := w.subscribers.PruneCountsBefore(ctx, cutoff); subErr != nil {
+				w.logger.Error("failed to prune expired subscriber counts", "error", subErr)
+			} else if subDeleted > 0 {
+				w.logger.Info("pruned expired subscriber counts", "deleted", subDeleted)
+			}
 		}
 	}
 

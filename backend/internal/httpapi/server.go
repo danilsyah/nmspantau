@@ -19,6 +19,7 @@ import (
 	"nmsjaringanku/backend/internal/ping"
 	"nmsjaringanku/backend/internal/rbac"
 	"nmsjaringanku/backend/internal/snmpcheck"
+	"nmsjaringanku/backend/internal/subscribers"
 	"nmsjaringanku/backend/internal/tggateway"
 	"nmsjaringanku/backend/internal/wagateway"
 )
@@ -30,6 +31,7 @@ type Server struct {
 	pings       ping.Store
 	oltonus     oltonu.Store
 	oltPoller   oltonu.Poller
+	subscribers subscribers.Store
 	alerts      alert.Store
 	anomalies   anomaly.Store
 	appSettings appsettings.Store
@@ -56,8 +58,10 @@ func New(devices device.Store, metricStore metrics.Store, interfaceStore metrics
 		pingStore = ping.NewMySQLStore(db)
 	}
 	var onuStore oltonu.Store
+	var subscriberStore subscribers.Store
 	if db != nil {
 		onuStore = oltonu.NewMySQLStore(db)
+		subscriberStore = subscribers.NewMySQLStore(db)
 	}
 	var alertStore alert.Store
 	var anomalyStore anomaly.Store
@@ -90,6 +94,7 @@ func New(devices device.Store, metricStore metrics.Store, interfaceStore metrics
 		pings:       pingStore,
 		oltonus:     onuStore,
 		oltPoller:   oltonu.NewSNMPPoller(40 * time.Second),
+		subscribers: subscriberStore,
 		alerts:      alertStore,
 		anomalies:   anomalyStore,
 		appSettings: appSettingsStore,
@@ -126,6 +131,13 @@ func (s *Server) WithAlerts(store alert.Store) *Server {
 func (s *Server) WithAnomalies(store anomaly.Store) *Server {
 	if store != nil {
 		s.anomalies = store
+	}
+	return s
+}
+
+func (s *Server) WithSubscribers(store subscribers.Store) *Server {
+	if store != nil {
+		s.subscribers = store
 	}
 	return s
 }
@@ -213,9 +225,13 @@ func (s *Server) Router() http.Handler {
 	v1.GET("/metrics/traffic", s.authorize(rbac.PermissionDashboardView), s.listTraffic)
 	v1.GET("/alerts", s.authorize(rbac.PermissionAlertsView), s.listAlerts)
 	v1.GET("/anomalies", s.authorize(rbac.PermissionAnomaliesView), s.listAnomalies)
+	v1.GET("/subscribers", s.authorize(rbac.PermissionSubscribersView), s.listSubscribers)
+	v1.GET("/subscribers/summary", s.authorize(rbac.PermissionDashboardView), s.getSubscribersSummary)
 	v1.GET("/settings/app-name", s.getAppName)
 	v1.GET("/settings/branding", s.authorize(rbac.PermissionSettingsView), s.getBrandingSettings)
 	v1.PUT("/settings/branding", s.authorize(rbac.PermissionSettingsMgmt), s.updateBrandingSettings)
+	v1.GET("/settings/subscriber-alerts", s.authorize(rbac.PermissionSettingsView), s.getSubscriberAlertSettings)
+	v1.PUT("/settings/subscriber-alerts", s.authorize(rbac.PermissionSettingsMgmt), s.updateSubscriberAlertSettings)
 	v1.GET("/settings/whatsapp", s.authorize(rbac.PermissionSettingsView), s.getWhatsAppSettings)
 	v1.PUT("/settings/whatsapp", s.authorize(rbac.PermissionSettingsMgmt), s.updateWhatsAppSettings)
 	v1.POST("/settings/whatsapp/test", s.authorize(rbac.PermissionSettingsMgmt), s.testWhatsAppGateway)

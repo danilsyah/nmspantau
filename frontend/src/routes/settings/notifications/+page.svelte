@@ -10,11 +10,25 @@
 
 	const whatsapp = $derived(data.whatsapp);
 	const telegram = $derived(data.telegram);
+	const subscriberAlert = $derived(data.subscriberAlert);
 	let selectedChannel = $derived<'whatsapp' | 'telegram'>(
-		form?.channel ?? data.initialChannel ?? 'whatsapp'
+		form?.channel === 'whatsapp' || form?.channel === 'telegram'
+			? form.channel
+			: data.initialChannel ?? 'whatsapp'
 	);
 	let waEnabled = $derived(whatsapp?.active ?? true);
 	let tgEnabled = $derived(telegram?.active ?? true);
+	let subAlertEnabled = $derived(subscriberAlert?.enabled ?? true);
+	let subDropPercent = $derived(
+		(form?.channel === 'subscriber' && form.dropPercent !== undefined
+			? form.dropPercent
+			: subscriberAlert?.dropPercent) ?? 20
+	);
+	let subMinSessions = $derived(
+		(form?.channel === 'subscriber' && form.minSessions !== undefined
+			? form.minSessions
+			: subscriberAlert?.minSessions) ?? 10
+	);
 	let waGroupId = $derived(
 		(form?.channel === 'whatsapp' ? form.groupId : '') || whatsapp?.groupId || ''
 	);
@@ -39,6 +53,7 @@
 
 	const waFields = $derived(form?.channel === 'whatsapp' ? form.fields : {});
 	const tgFields = $derived(form?.channel === 'telegram' ? form.fields : {});
+	const subFields = $derived(form?.channel === 'subscriber' ? form.fields : {});
 </script>
 
 <svelte:head>
@@ -420,3 +435,85 @@
 		</section>
 	{/if}
 </div>
+
+<section class="card" style="margin-top: 18px;">
+	<div class="card-head">
+		<div>
+			<h2 class="card-title">Notifikasi Penurunan Massal Pelanggan (PPPoE &amp; Hotspot)</h2>
+			<p class="card-subtitle">
+				Kirim peringatan ke WhatsApp/Telegram bila jumlah sesi aktif pada suatu router turun drastis
+				dibanding puncak 5 menit terakhir, dihitung terpisah untuk PPPoE dan Hotspot.
+			</p>
+		</div>
+		<span class={`status ${subAlertEnabled ? 'online' : 'unknown'}`}>
+			{subAlertEnabled ? 'Aktif' : 'Nonaktif'}
+		</span>
+	</div>
+
+	<form class="form" method="POST" action="?/saveSubscriberAlert">
+		<div class="checkbox-field">
+			<label class="checkbox">
+				<input type="checkbox" name="enabled" bind:checked={subAlertEnabled} />
+				Aktifkan notifikasi penurunan massal pelanggan aktif
+			</label>
+		</div>
+
+		<div class="field-row">
+			<div class="field" class:has-error={Boolean(subFields?.dropPercent)}>
+				<label for="sub-drop-percent">Ambang penurunan (%)</label>
+				<input
+					id="sub-drop-percent"
+					name="dropPercent"
+					type="number"
+					min="5"
+					max="90"
+					step="1"
+					required
+					bind:value={subDropPercent}
+				/>
+				{#if subFields?.dropPercent}
+					<p class="field-error">{subFields.dropPercent}</p>
+				{:else}
+					<p class="field-hint">
+						Notifikasi dikirim jika jumlah aktif turun ≥ nilai ini dari puncak 5 menit terakhir
+						(default 20%).
+					</p>
+				{/if}
+			</div>
+
+			<div class="field" class:has-error={Boolean(subFields?.minSessions)}>
+				<label for="sub-min-sessions">Minimal sesi aktif</label>
+				<input
+					id="sub-min-sessions"
+					name="minSessions"
+					type="number"
+					min="1"
+					max="100000"
+					step="1"
+					required
+					bind:value={subMinSessions}
+				/>
+				{#if subFields?.minSessions}
+					<p class="field-error">{subFields.minSessions}</p>
+				{:else}
+					<p class="field-hint">
+						Batas minimal sesi agar router berkapasitas kecil tidak memicu alarm palsu (default 10
+						sesi).
+					</p>
+				{/if}
+			</div>
+		</div>
+
+		<p class="field-hint">
+			Notifikasi <strong>Pulih</strong> dikirim otomatis saat jumlah sesi kembali ≥ 90% dari sebelum
+			turun. Cooldown alarm penurunan berikutnya: 30 menit per router dan layanan.
+			{#if subscriberAlert?.updatedAt}
+				Terakhir disimpan: {formatDateTime(subscriberAlert.updatedAt)}.
+			{/if}
+		</p>
+
+		<div class="form-actions">
+			<button class="btn primary" type="submit">Simpan ambang penurunan massal</button>
+		</div>
+	</form>
+</section>

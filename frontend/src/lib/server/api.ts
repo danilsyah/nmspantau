@@ -29,6 +29,12 @@ import type {
 	RoleInput,
 	SessionInfo,
 	SnmpVersion,
+	SubscriberAlertSettings,
+	SubscriberAlertSettingsInput,
+	SubscriberRange,
+	SubscriberService,
+	SubscriberSnapshot,
+	SubscriberSummary,
 	TelegramSettings,
 	TelegramSettingsInput,
 	TrafficPoint,
@@ -396,6 +402,47 @@ export async function listAnomalies(filters?: {
 	const query = params.toString();
 	const payload = await request<{ data: AnomalyReport }>(
 		`/api/v1/anomalies${query ? `?${query}` : ''}`
+	);
+	return payload.data;
+}
+
+export async function listSubscribers(filters?: {
+	range?: SubscriberRange;
+	service?: SubscriberService;
+	deviceId?: number;
+}): Promise<SubscriberSnapshot> {
+	const params = new URLSearchParams();
+	if (filters?.range) params.set('range', filters.range);
+	if (filters?.service) params.set('service', filters.service);
+	if (filters?.deviceId) params.set('deviceId', String(filters.deviceId));
+	const query = params.toString();
+	const payload = await request<{ data: SubscriberSnapshot }>(
+		`/api/v1/subscribers${query ? `?${query}` : ''}`
+	);
+	return payload.data;
+}
+
+export async function getSubscribersSummary(): Promise<SubscriberSummary> {
+	const payload = await request<{ data: SubscriberSummary }>('/api/v1/subscribers/summary');
+	return payload.data;
+}
+
+export async function getSubscriberAlertSettings(): Promise<SubscriberAlertSettings> {
+	const payload = await request<{ data: SubscriberAlertSettings }>(
+		'/api/v1/settings/subscriber-alerts'
+	);
+	return payload.data;
+}
+
+export async function saveSubscriberAlertSettings(
+	input: SubscriberAlertSettingsInput
+): Promise<SubscriberAlertSettings> {
+	const payload = await request<{ data: SubscriberAlertSettings }>(
+		'/api/v1/settings/subscriber-alerts',
+		{
+			method: 'PUT',
+			body: JSON.stringify(input)
+		}
 	);
 	return payload.data;
 }

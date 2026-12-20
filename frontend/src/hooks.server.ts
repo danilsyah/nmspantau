@@ -16,6 +16,10 @@ const ROUTE_PERMISSIONS: Array<{ match: (pathname: string) => boolean; permissio
 		permission: 'onus.view'
 	},
 	{
+		match: (pathname) => pathname === '/subscribers' || pathname.startsWith('/subscribers/'),
+		permission: 'subscribers.view'
+	},
+	{
 		match: (pathname) => pathname === '/anomalies' || pathname.startsWith('/anomalies/'),
 		permission: 'anomalies.view'
 	},
