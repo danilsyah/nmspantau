@@ -397,16 +397,18 @@
 					<div class="user-identity">
 						<span class="user-avatar" aria-hidden="true">{initials}</span>
 						<span class="user-copy">
-							<strong>{data.user.name}</strong>
+							<span class="user-name-row">
+								<strong>{data.user.name}</strong>
+								<span class="user-role">{data.user.roleName || 'Tanpa peran'}</span>
+							</span>
 							<span class="user-email">{data.user.email}</span>
 						</span>
 					</div>
-					<span class="user-role">{data.user.roleName || 'Tanpa peran'}</span>
 					<form method="POST" action="/logout">
 						<button class="sidebar-logout" type="submit">
 							<svg
-								width="14"
-								height="14"
+								width="15"
+								height="15"
 								viewBox="0 0 24 24"
 								fill="none"
 								stroke="currentColor"

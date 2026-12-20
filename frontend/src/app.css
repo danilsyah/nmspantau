@@ -95,9 +95,11 @@ p {
 	top: 0;
 	display: flex;
 	flex-direction: column;
-	gap: 26px;
+	gap: 14px;
 	height: 100vh;
-	padding: 26px 18px;
+	height: 100dvh;
+	overflow: hidden;
+	padding: 18px 14px 14px;
 	background: radial-gradient(circle at 18% 0%, #17253f 0%, var(--sidebar) 58%);
 	color: var(--sidebar-text);
 }
@@ -138,13 +140,29 @@ p {
 }
 
 .nav {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow-y: auto;
+	overscroll-behavior: contain;
 	display: flex;
 	flex-direction: column;
-	gap: 5px;
+	gap: 3px;
+	padding-right: 2px;
+	scrollbar-width: thin;
+	scrollbar-color: rgba(148, 163, 184, 0.25) transparent;
+}
+
+.nav::-webkit-scrollbar {
+	width: 5px;
+}
+
+.nav::-webkit-scrollbar-thumb {
+	background: rgba(148, 163, 184, 0.25);
+	border-radius: 999px;
 }
 
 .nav-label {
-	margin: 14px 10px 5px;
+	margin: 12px 10px 4px;
 	font-size: 10px;
 	font-weight: 700;
 	letter-spacing: 0.16em;
@@ -160,7 +178,7 @@ p {
 	display: flex;
 	align-items: center;
 	gap: 10px;
-	padding: 10px 12px;
+	padding: 9px 11px;
 	border-radius: 10px;
 	font-size: 14px;
 	font-weight: 500;
@@ -289,10 +307,11 @@ p {
 }
 
 .sidebar-footer {
-	margin-top: auto;
-	padding: 14px;
+	flex: 0 0 auto;
+	padding: 12px;
+	border: 1px solid rgba(148, 163, 184, 0.14);
 	border-radius: 12px;
-	background: rgba(148, 163, 184, 0.07);
+	background: rgba(15, 23, 42, 0.55);
 	font-size: 12px;
 	color: #8296b3;
 }
@@ -1623,13 +1642,13 @@ tbody tr:hover {
 		z-index: 40;
 		width: min(86vw, 300px);
 		height: 100dvh;
-		overflow-y: auto;
+		overflow: hidden;
 		visibility: hidden;
 		transform: translateX(-100%);
 		transition:
 			transform 0.2s ease,
 			visibility 0.2s ease;
-		padding: 18px 16px 26px;
+		padding: 16px 14px calc(14px + env(safe-area-inset-bottom, 0px));
 		box-shadow: 18px 0 44px -28px rgba(2, 6, 23, 0.95);
 	}
 
@@ -2030,6 +2049,10 @@ tbody tr:hover {
 
 /* ---------- Sidebar user card ---------- */
 
+.sidebar-head {
+	flex: 0 0 auto;
+}
+
 .sidebar-user {
 	display: grid;
 	gap: 10px;
@@ -2058,6 +2081,15 @@ tbody tr:hover {
 .user-copy {
 	display: flex;
 	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+	flex: 1 1 auto;
+}
+
+.user-name-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
 	min-width: 0;
 }
 
@@ -2065,6 +2097,8 @@ tbody tr:hover {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+	color: #f1f5f9;
+	font-size: 12.5px;
 }
 
 .user-email {
@@ -2076,11 +2110,11 @@ tbody tr:hover {
 }
 
 .user-role {
-	justify-self: start;
-	padding: 3px 9px;
+	flex: 0 0 auto;
+	padding: 2px 7px;
 	border-radius: 999px;
-	background: rgba(37, 99, 235, 0.22);
-	font-size: 11px;
+	background: rgba(37, 99, 235, 0.24);
+	font-size: 10px;
 	font-weight: 600;
 	color: #bfdbfe;
 }
@@ -2092,12 +2126,12 @@ tbody tr:hover {
 	gap: 7px;
 	width: 100%;
 	padding: 8px 10px;
-	border: 1px solid rgba(148, 163, 184, 0.22);
+	border: 1px solid rgba(248, 113, 113, 0.34);
 	border-radius: 9px;
-	background: transparent;
-	font-size: 12px;
+	background: rgba(239, 68, 68, 0.12);
+	font-size: 12.5px;
 	font-weight: 600;
-	color: #cbd5e1;
+	color: #fecaca;
 	cursor: pointer;
 	transition:
 		background 0.15s ease,
@@ -2106,9 +2140,9 @@ tbody tr:hover {
 }
 
 .sidebar-logout:hover {
-	border-color: rgba(248, 113, 113, 0.5);
-	background: rgba(220, 38, 38, 0.16);
-	color: #fecaca;
+	border-color: rgba(248, 113, 113, 0.6);
+	background: rgba(220, 38, 38, 0.24);
+	color: #fff;
 }
 
 /* ---------- Error & forbidden pages ---------- */
