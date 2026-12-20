@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import StatGrid from '#lib/components/StatGrid.svelte';
 	import SubscriberTrendChart from '#lib/components/SubscriberTrendChart.svelte';
 	import TablePagination from '#lib/components/TablePagination.svelte';
 	import {
@@ -200,38 +201,40 @@
 	</button>
 </div>
 
-<section class="stats" aria-label="Ringkasan pelanggan aktif">
-	<article class="stat">
-		<p class="stat-label">Total Pelanggan Aktif</p>
-		<p class="stat-value">{summary.total}</p>
-		<p class="stat-hint">Gabungan PPPoE &amp; Hotspot aktif</p>
-	</article>
-	<article class="stat online">
-		<p class="stat-label">PPPoE Aktif</p>
-		<p class="stat-value">{summary.pppoe}</p>
-		<p class="stat-hint">Puncak {rangeLabel(data.range).toLowerCase()}: {peakTrend.pppoe} sesi</p>
-	</article>
-	<article class="stat anomaly-warn">
-		<p class="stat-label">Hotspot Aktif</p>
-		<p class="stat-value">{summary.hotspot}</p>
-		<p class="stat-hint">
-			Puncak {rangeLabel(data.range).toLowerCase()}: {peakTrend.hotspot} sesi
-		</p>
-	</article>
-	<article class="stat" class:offline={summary.unreachableRouters > 0}>
-		<p class="stat-label">Router Terpantau</p>
-		<p class="stat-value">{summary.routerCount}</p>
-		<p class="stat-hint">
-			{#if summary.unreachableRouters > 0}
-				{summary.unreachableRouters} router tidak terjangkau
-			{:else if summary.routerCount > 0}
-				Semua router API/REST online
-			{:else}
-				Belum ada router API/REST
-			{/if}
-		</p>
-	</article>
-</section>
+<StatGrid
+	label="Ringkasan pelanggan aktif"
+	items={[
+		{
+			label: 'Total Pelanggan Aktif',
+			value: summary.total,
+			hint: 'Gabungan PPPoE & Hotspot aktif',
+			tone: 'primary'
+		},
+		{
+			label: 'PPPoE Aktif',
+			value: summary.pppoe,
+			hint: `Puncak ${rangeLabel(data.range).toLowerCase()}: ${peakTrend.pppoe} sesi`,
+			tone: 'primary'
+		},
+		{
+			label: 'Hotspot Aktif',
+			value: summary.hotspot,
+			hint: `Puncak ${rangeLabel(data.range).toLowerCase()}: ${peakTrend.hotspot} sesi`,
+			tone: 'success'
+		},
+		{
+			label: 'Router Terpantau',
+			value: summary.routerCount,
+			hint:
+				summary.unreachableRouters > 0
+					? `${summary.unreachableRouters} router tidak terjangkau`
+					: summary.routerCount > 0
+						? 'Semua router API/REST online'
+						: 'Belum ada router API/REST',
+			tone: summary.unreachableRouters > 0 ? 'danger' : 'neutral'
+		}
+	]}
+/>
 
 <section class="card traffic-card">
 	<div class="card-head">

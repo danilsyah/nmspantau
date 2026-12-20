@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import StatGrid from '#lib/components/StatGrid.svelte';
 	import TablePagination from '#lib/components/TablePagination.svelte';
 	import { formatDateTime, formatShortDateTime } from '#lib/format';
 	import { createLiveRefresh } from '#lib/liveRefresh.svelte';
@@ -132,28 +133,15 @@
 	</button>
 </div>
 
-<div class="stats">
-	<div class="stat">
-		<p class="stat-label">Total notifikasi</p>
-		<p class="stat-value">{counts.all}</p>
-		<p class="stat-hint">Maksimal 200 kejadian terbaru</p>
-	</div>
-	<div class="stat offline">
-		<p class="stat-label">Offline</p>
-		<p class="stat-value">{counts.offline}</p>
-		<p class="stat-hint">ONU atau interface terputus</p>
-	</div>
-	<div class="stat online">
-		<p class="stat-label">Online kembali</p>
-		<p class="stat-value">{counts.online}</p>
-		<p class="stat-hint">Pemulihan koneksi</p>
-	</div>
-	<div class="stat unknown">
-		<p class="stat-label">Gagal kirim</p>
-		<p class="stat-value">{counts.failed}</p>
-		<p class="stat-hint">Periksa gateway WA / Telegram</p>
-	</div>
-</div>
+<StatGrid
+	label="Ringkasan notifikasi"
+	items={[
+		{ label: 'Total notifikasi', value: counts.all, hint: 'Maksimal 200 kejadian terbaru', tone: 'primary' },
+		{ label: 'Offline', value: counts.offline, hint: 'ONU atau interface terputus', tone: 'danger' },
+		{ label: 'Online kembali', value: counts.online, hint: 'Pemulihan koneksi', tone: 'success' },
+		{ label: 'Gagal kirim', value: counts.failed, hint: 'Periksa gateway WA / Telegram', tone: 'warning' }
+	]}
+/>
 
 <section class="card">
 	<div class="card-head">

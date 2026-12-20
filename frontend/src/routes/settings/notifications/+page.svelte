@@ -434,12 +434,11 @@
 			</ol>
 		</section>
 	{/if}
-</div>
 
-<section class="card" style="margin-top: 18px;">
-	<div class="card-head">
-		<div>
-			<h2 class="card-title">Notifikasi Penurunan Massal Pelanggan (PPPoE &amp; Hotspot)</h2>
+	<section class="card">
+		<div class="card-head">
+			<div>
+				<h2 class="card-title">Notifikasi Penurunan Massal Pelanggan (PPPoE &amp; Hotspot)</h2>
 			<p class="card-subtitle">
 				Kirim peringatan ke WhatsApp/Telegram bila jumlah sesi aktif pada suatu router turun drastis
 				dibanding puncak 5 menit terakhir, dihitung terpisah untuk PPPoE dan Hotspot.
@@ -516,4 +515,5 @@
 			<button class="btn primary" type="submit">Simpan ambang penurunan massal</button>
 		</div>
 	</form>
-</section>
+	</section>
+</div>

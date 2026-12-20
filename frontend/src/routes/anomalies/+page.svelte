@@ -2,6 +2,7 @@
 	import { resolve } from '$app/paths';
 	import { SvelteMap } from 'svelte/reactivity';
 	import '#lib/styles/anomalies.css';
+	import StatGrid from '#lib/components/StatGrid.svelte';
 	import TablePagination from '#lib/components/TablePagination.svelte';
 	import {
 		formatDateTime,
@@ -182,30 +183,35 @@
 	</button>
 </div>
 
-<div class="stats">
-	<div class="stat offline">
-		<p class="stat-label">Flapping (Kritis)</p>
-		<p class="stat-value">{summary.flapping}</p>
-		<p class="stat-hint">≥ 6 transisi atau putus-sambung cepat</p>
-	</div>
-	<div class="stat anomaly-warn">
-		<p class="stat-label">Intermittent</p>
-		<p class="stat-value">{summary.intermittent}</p>
-		<p class="stat-hint">3–5 transisi putus-sambung berulang</p>
-	</div>
-	<div class="stat unknown">
-		<p class="stat-label">Tidak Stabil</p>
-		<p class="stat-value">{summary.unstable}</p>
-		<p class="stat-hint">Sempat terputus lalu pulih (pantau)</p>
-	</div>
-	<div class="stat">
-		<p class="stat-label">Total Terdeteksi</p>
-		<p class="stat-value">{summary.total}</p>
-		<p class="stat-hint">
-			PPPoE: {summary.pppoe} · ONU: {summary.onu} · Interface: {summary.interface}
-		</p>
-	</div>
-</div>
+<StatGrid
+	label="Ringkasan anomali"
+	items={[
+		{
+			label: 'Flapping (Kritis)',
+			value: summary.flapping,
+			hint: '≥ 6 transisi atau putus-sambung cepat',
+			tone: 'danger'
+		},
+		{
+			label: 'Intermittent',
+			value: summary.intermittent,
+			hint: '3–5 transisi putus-sambung berulang',
+			tone: 'warning'
+		},
+		{
+			label: 'Tidak Stabil',
+			value: summary.unstable,
+			hint: 'Sempat terputus lalu pulih (pantau)',
+			tone: 'neutral'
+		},
+		{
+			label: 'Total Terdeteksi',
+			value: summary.total,
+			hint: `PPPoE: ${summary.pppoe} · ONU: ${summary.onu} · Interface: ${summary.interface}`,
+			tone: 'primary'
+		}
+	]}
+/>
 
 <section class="card">
 	<div class="card-head">
@@ -454,7 +460,7 @@
 	{/if}
 </section>
 
-<section class="card" style="margin-top: 18px;">
+<section class="card">
 	<div class="card-head">
 		<div>
 			<h2 class="card-title">Kriteria Deteksi Anomali</h2>

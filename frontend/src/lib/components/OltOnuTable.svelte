@@ -3,6 +3,7 @@
 	import { resolve } from '$app/paths';
 	import { SvelteSet } from 'svelte/reactivity';
 	import '#lib/styles/onus.css';
+	import StatGrid from '#lib/components/StatGrid.svelte';
 	import TablePagination from '#lib/components/TablePagination.svelte';
 	import {
 		formatDateTime,
@@ -288,24 +289,16 @@
 		</div>
 	{/if}
 
-	<div class="onu-stats">
-		<div class="onu-stat">
-			<span>Total ONU</span>
-			<strong>{summary.total}</strong>
-		</div>
-		<div class="onu-stat online">
-			<span>Online</span>
-			<strong>{summary.online}</strong>
-		</div>
-		<div class="onu-stat offline">
-			<span>Offline</span>
-			<strong>{summary.offline}</strong>
-		</div>
-		<div class="onu-stat warn">
-			<span>Redaman lemah (&lt; -27 dBm)</span>
-			<strong>{summary.weakSignal}</strong>
-		</div>
-	</div>
+	<StatGrid
+		compact
+		label="Ringkasan ONU OLT"
+		items={[
+			{ label: 'Total ONU', value: summary.total, tone: 'primary' },
+			{ label: 'Online', value: summary.online, tone: 'success' },
+			{ label: 'Offline', value: summary.offline, tone: 'danger' },
+			{ label: 'Redaman lemah (< -27 dBm)', value: summary.weakSignal, tone: 'warning' }
+		]}
+	/>
 
 	<div class="toolbar">
 		<label class="search">

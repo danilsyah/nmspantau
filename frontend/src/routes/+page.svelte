@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import type { PageData } from './$types';
+	import StatGrid from '#lib/components/StatGrid.svelte';
 	import TablePagination from '#lib/components/TablePagination.svelte';
 	import TrafficChart from '#lib/components/TrafficChart.svelte';
 	import { formatBps, formatDateTime, formatLatency, formatPercent } from '#lib/format';
@@ -156,28 +157,15 @@
 	</button>
 </div>
 
-<section class="stats" aria-label="Statistik perangkat">
-	<article class="stat">
-		<p class="stat-label">Total perangkat</p>
-		<p class="stat-value">{counts.all}</p>
-		<p class="stat-hint">Terdaftar di inventaris</p>
-	</article>
-	<article class="stat online">
-		<p class="stat-label">Online</p>
-		<p class="stat-value">{counts.online}</p>
-		<p class="stat-hint">Terhubung ke collector</p>
-	</article>
-	<article class="stat offline">
-		<p class="stat-label">Offline</p>
-		<p class="stat-value">{counts.offline}</p>
-		<p class="stat-hint">Perlu perhatian operator</p>
-	</article>
-	<article class="stat unknown">
-		<p class="stat-label">Belum terpantau</p>
-		<p class="stat-value">{counts.unknown}</p>
-		<p class="stat-hint">Menunggu polling SNMP</p>
-	</article>
-</section>
+<StatGrid
+	label="Statistik perangkat"
+	items={[
+		{ label: 'Total perangkat', value: counts.all, hint: 'Terdaftar di inventaris', tone: 'primary' },
+		{ label: 'Online', value: counts.online, hint: 'Terhubung ke collector', tone: 'success' },
+		{ label: 'Offline', value: counts.offline, hint: 'Perlu perhatian operator', tone: 'danger' },
+		{ label: 'Belum terpantau', value: counts.unknown, hint: 'Menunggu polling SNMP', tone: 'warning' }
+	]}
+/>
 
 {#if data.subscriberSummary}
 	<a class="subscriber-summary-bar" href={resolve('/subscribers')}>

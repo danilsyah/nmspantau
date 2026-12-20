@@ -71,6 +71,10 @@
 	max-width: 940px;
 }
 
+.settings-layout > .card + .card {
+	margin-top: 0;
+}
+
 .brand-preview {
 	padding: 12px 14px;
 	border: 1px solid var(--border);
@@ -184,7 +188,6 @@
 }
 
 .rbac-form-card {
-	max-width: 980px;
 	margin-bottom: 18px;
 }
 
