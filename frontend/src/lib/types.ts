@@ -702,6 +702,15 @@ export interface NocTaskAssignee {
 	roleName: string;
 }
 
+export interface NocTaskPrefill {
+	title: string;
+	description: string;
+	category: NocTaskCategory;
+	priority: NocTaskPriority;
+	deviceId: number | null;
+	subjectName: string;
+}
+
 export interface NocTaskSummary {
 	total: number;
 	backlog: number;

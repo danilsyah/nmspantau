@@ -4,6 +4,7 @@
 	import '#lib/styles/tasks.css';
 	import StatGrid from '#lib/components/StatGrid.svelte';
 	import TablePagination from '#lib/components/TablePagination.svelte';
+	import TaskFormModal from '#lib/components/TaskFormModal.svelte';
 	import { formatDateTime, formatShortDateTime } from '#lib/format';
 	import {
 		TASK_CATEGORY_LABELS,
@@ -11,6 +12,7 @@
 		TASK_STATUS_LABELS,
 		type NocTask,
 		type NocTaskCategory,
+		type NocTaskPrefill,
 		type NocTaskPriority,
 		type NocTaskStatus
 	} from '#lib/types';
@@ -36,16 +38,7 @@
 	// Modal state (Create / Edit)
 	let modalOpen = $state(false);
 	let editingTask = $state<NocTask | null>(null);
-	let formTitle = $state('');
-	let formDescription = $state('');
-	let formStatus = $state<NocTaskStatus>('todo');
-	let formPriority = $state<NocTaskPriority>('medium');
-	let formCategory = $state<NocTaskCategory>('outage');
-	let formDeviceId = $state('');
-	let formSubjectName = $state('');
-	let formAssigneeId = $state('');
-	let formDueAt = $state('');
-	let formResolutionNote = $state('');
+	let modalPrefill = $state<NocTaskPrefill | null>(null);
 
 	// Resolution prompt modal when moving a task into Done via drag-and-drop
 	let donePromptTask = $state<NocTask | null>(null);
@@ -58,42 +51,20 @@
 		{ status: 'done', label: 'Done' }
 	];
 
-	function toJakartaDatetimeLocal(iso: string | null): string {
-		if (!iso) return '';
-		const d = new Date(iso);
-		if (Number.isNaN(d.getTime())) return '';
-		const wib = new Date(d.getTime() + 7 * 3600_000);
-		return wib.toISOString().slice(0, 16);
-	}
-
 	function openCreateModal(prefill?: PageData['prefill']) {
 		editingTask = null;
-		formTitle = prefill?.title ?? '';
-		formDescription = prefill?.description ?? '';
-		formStatus = 'todo';
-		formPriority = prefill?.priority ?? 'medium';
-		formCategory = prefill?.category ?? 'outage';
-		formDeviceId = prefill?.deviceId ? String(prefill.deviceId) : '';
-		formSubjectName = prefill?.subjectName ?? '';
-		formAssigneeId = '';
-		formDueAt = '';
-		formResolutionNote = '';
+		modalPrefill = prefill ?? null;
 		modalOpen = true;
 	}
 
 	function openEditModal(task: NocTask) {
 		editingTask = task;
-		formTitle = task.title;
-		formDescription = task.description;
-		formStatus = task.status;
-		formPriority = task.priority;
-		formCategory = task.category;
-		formDeviceId = task.deviceId ? String(task.deviceId) : '';
-		formSubjectName = task.subjectName;
-		formAssigneeId = task.assigneeId ? String(task.assigneeId) : '';
-		formDueAt = toJakartaDatetimeLocal(task.dueAt);
-		formResolutionNote = task.resolutionNote;
+		modalPrefill = null;
 		modalOpen = true;
+	}
+
+	function closeTaskModal() {
+		modalOpen = false;
 	}
 
 	onMount(() => {
@@ -588,177 +559,81 @@
 	{/if}
 </section>
 
-{#if modalOpen && canManage}
-	<div class="task-modal-backdrop" role="dialog" aria-modal="true" aria-label="Form tugas NOC">
-		<div class="task-modal">
-			<div class="task-modal-head">
-				<h2>{editingTask ? 'Edit Tugas NOC' : 'Tambah Tugas NOC'}</h2>
-				<button class="btn small ghost" type="button" onclick={() => (modalOpen = false)}>
-					Tutup
-				</button>
-			</div>
-
-			<form
-				class="form"
-				method="POST"
-				action={editingTask ? '?/update' : '?/create'}
-			>
-				{#if editingTask}
-					<input type="hidden" name="id" value={editingTask.id} />
-				{/if}
-
-				<div class="field">
-					<label for="task-title">Judul Tugas</label>
-					<input
-						id="task-title"
-						name="title"
-						type="text"
-						required
-						minlength="3"
-						maxlength="180"
-						placeholder="Contoh: Cek redaman tinggi OLT-E-CDATA-01 ONU #6"
-						bind:value={formTitle}
-					/>
-				</div>
-
-				<div class="field">
-					<label for="task-desc">Deskripsi / Instruksi</label>
-					<textarea
-						id="task-desc"
-						name="description"
-						rows="3"
-						placeholder="Detail lokasi ODP, indikasi gangguan, atau langkah pengecekan…"
-						bind:value={formDescription}
-					></textarea>
-				</div>
-
-				<div class="field-row">
-					<div class="field">
-						<label for="task-status">Status Kolom</label>
-						<select id="task-status" name="status" bind:value={formStatus}>
-							{#each columns as opt (opt.status)}
-								<option value={opt.status}>{opt.label}</option>
-							{/each}
-						</select>
-					</div>
-					<div class="field">
-						<label for="task-priority">Prioritas</label>
-						<select id="task-priority" name="priority" bind:value={formPriority}>
-							<option value="critical">Kritis</option>
-							<option value="high">Tinggi</option>
-							<option value="medium">Sedang</option>
-							<option value="low">Rendah</option>
-						</select>
-					</div>
-				</div>
-
-				<div class="field-row">
-					<div class="field">
-						<label for="task-category">Kategori</label>
-						<select id="task-category" name="category" bind:value={formCategory}>
-							<option value="outage">Gangguan</option>
-							<option value="optical">Redaman</option>
-							<option value="maintenance">Perawatan</option>
-							<option value="installation">Instalasi</option>
-							<option value="other">Lainnya</option>
-						</select>
-					</div>
-					<div class="field">
-						<label for="task-assignee">PIC / Teknisi NOC</label>
-						<select id="task-assignee" name="assigneeId" bind:value={formAssigneeId}>
-							<option value="">Belum ditugaskan</option>
-							{#each data.assignees as user (user.id)}
-								<option value={String(user.id)}>
-									{user.name}{user.roleName ? ` (${user.roleName})` : ''}
-								</option>
-							{/each}
-						</select>
-					</div>
-				</div>
-
-				<div class="field-row">
-					<div class="field">
-						<label for="task-device">Perangkat Terkait (opsional)</label>
-						<select id="task-device" name="deviceId" bind:value={formDeviceId}>
-							<option value="">Tanpa perangkat</option>
-							{#each data.devices as dev (dev.id)}
-								<option value={String(dev.id)}>{dev.name}</option>
-							{/each}
-						</select>
-					</div>
-					<div class="field">
-						<label for="task-subject">Subjek / ONU / PPPoE (opsional)</label>
-						<input
-							id="task-subject"
-							name="subjectName"
-							type="text"
-							maxlength="190"
-							placeholder="Contoh: epon 0/1/2 · ONU #6"
-							bind:value={formSubjectName}
-						/>
-					</div>
-				</div>
-
-				<div class="field">
-					<label for="task-due">Tenggat Waktu / Due Date (WIB, opsional)</label>
-					<input id="task-due" name="dueAt" type="datetime-local" bind:value={formDueAt} />
-				</div>
-
-				<div class="field">
-					<label for="task-resolution">Catatan Penyelesaian (opsional)</label>
-					<textarea
-						id="task-resolution"
-						name="resolutionNote"
-						rows="2"
-						placeholder="Tindakan perbaikan yang telah dilakukan saat tugas selesai…"
-						bind:value={formResolutionNote}
-					></textarea>
-				</div>
-
-				<div class="form-actions" style="justify-content: space-between;">
-					<div style="display: flex; gap: 8px;">
-						<button class="btn primary" type="submit">
-							{editingTask ? 'Simpan Perubahan' : 'Buat Tugas'}
-						</button>
-						<button class="btn ghost" type="button" onclick={() => (modalOpen = false)}>
-							Batal
-						</button>
-					</div>
-					{#if editingTask}
-						<button
-							class="btn danger"
-							type="submit"
-							formaction="?/delete"
-							onclick={(e) => {
-								if (editingTask && !window.confirm(`Hapus tugas "${editingTask.title}"?`)) {
-									e.preventDefault();
-								}
-							}}
-						>
-							Hapus Tugas
-						</button>
-					{/if}
-				</div>
-			</form>
-		</div>
-	</div>
+{#if canManage}
+	<TaskFormModal
+		open={modalOpen}
+		task={editingTask}
+		prefill={modalPrefill}
+		devices={data.devices}
+		assignees={data.assignees}
+		onClose={closeTaskModal}
+	/>
 {/if}
 
 {#if donePromptTask}
-	<div class="task-modal-backdrop" role="dialog" aria-modal="true" aria-label="Selesaikan tugas">
-		<div class="task-modal" style="max-width: 460px;">
+	<!-- svelte-ignore a11y_click_events_have_key_events -->
+	<div
+		class="task-modal-backdrop"
+		role="dialog"
+		aria-modal="true"
+		aria-labelledby="done-modal-title"
+		tabindex="-1"
+		onclick={(e) => {
+			if (e.target === e.currentTarget) donePromptTask = null;
+		}}
+	>
+		<div class="task-modal compact">
 			<div class="task-modal-head">
-				<h2>Selesaikan Tugas</h2>
-				<button class="btn small ghost" type="button" onclick={() => (donePromptTask = null)}>
-					Batal
+				<div class="task-modal-title-group">
+					<span class="task-modal-icon success" aria-hidden="true">
+						<svg
+							width="18"
+							height="18"
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="2.2"
+							stroke-linecap="round"
+							stroke-linejoin="round"
+						>
+							<path d="M20 6L9 17l-5-5" />
+						</svg>
+					</span>
+					<div>
+						<h2 id="done-modal-title">Selesaikan Tugas</h2>
+						<p class="task-modal-subtitle">
+							Catat ringkasan tindakan sebelum memindahkan tugas ke kolom Done.
+						</p>
+					</div>
+				</div>
+				<button
+					class="task-modal-close"
+					type="button"
+					aria-label="Tutup dialog"
+					onclick={() => (donePromptTask = null)}
+				>
+					<svg
+						width="18"
+						height="18"
+						viewBox="0 0 24 24"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="2"
+						stroke-linecap="round"
+					>
+						<path d="M18 6L6 18M6 6l12 12" />
+					</svg>
 				</button>
 			</div>
-			<div class="form">
-				<p class="muted" style="margin: 0;">
-					Memindahkan <strong>{donePromptTask.title}</strong> ke kolom <strong>Done</strong>.
+
+			<div class="task-modal-body">
+				<p class="task-done-summary">
+					Tugas: <strong>{donePromptTask.title}</strong>
 				</p>
 				<div class="field">
-					<label for="done-note">Catatan Penyelesaian (opsional)</label>
+					<label for="done-note">
+						Catatan Penyelesaian <span class="task-opt">(opsional)</span>
+					</label>
 					<textarea
 						id="done-note"
 						rows="3"
@@ -766,12 +641,15 @@
 						bind:value={donePromptNote}
 					></textarea>
 				</div>
-				<div class="form-actions">
-					<button class="btn primary" type="button" onclick={confirmDoneMove}>
-						Tandai Selesai
-					</button>
+			</div>
+
+			<div class="task-modal-foot">
+				<div class="task-modal-foot-actions">
 					<button class="btn ghost" type="button" onclick={() => (donePromptTask = null)}>
 						Batal
+					</button>
+					<button class="btn primary" type="button" onclick={confirmDoneMove}>
+						Tandai Selesai
 					</button>
 				</div>
 			</div>
