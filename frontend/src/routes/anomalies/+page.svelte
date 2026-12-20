@@ -26,6 +26,23 @@
 	let { data }: { data: PageData } = $props();
 
 	const live = createLiveRefresh(30);
+	const canManageTasks = $derived((data.permissions ?? []).includes('tasks.manage'));
+
+	function taskPrefillQuery(item: AnomalyItem): string {
+		const cat = item.category === 'onu' ? 'optical' : 'outage';
+		const prio = item.severity === 'flapping' ? 'critical' : 'high';
+		const title = `Tindak lanjut ${anomalySeverityLabel(item.severity)} ${item.subjectName}`;
+		const parts = [
+			'new=1',
+			`title=${encodeURIComponent(title)}`,
+			`deviceId=${item.deviceId}`,
+			`subject=${encodeURIComponent(item.subjectName)}`,
+			`category=${cat}`,
+			`priority=${prio}`,
+			`description=${encodeURIComponent(item.reason)}`
+		];
+		return `?${parts.join('&')}`;
+	}
 
 	let search = $state('');
 	let categoryFilter = $state<'all' | AnomalyCategory>('all');
@@ -330,6 +347,9 @@
 						<th>Frekuensi</th>
 						<th>Pola Transisi</th>
 						<th>Terakhir</th>
+						{#if canManageTasks}
+							<th>Aksi</th>
+						{/if}
 					</tr>
 				</thead>
 				<tbody>
@@ -446,6 +466,13 @@
 									</span>
 								</div>
 							</td>
+							{#if canManageTasks}
+								<td>
+									<a class="btn small ghost" href="{resolve('/tasks')}{taskPrefillQuery(item)}">
+										+ Tugas
+									</a>
+								</td>
+							{/if}
 						</tr>
 					{/each}
 				</tbody>

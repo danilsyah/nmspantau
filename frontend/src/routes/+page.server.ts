@@ -5,11 +5,13 @@ import {
 	listDevicePingHealth,
 	listTraffic,
 	listDeviceTraffic,
-	getSubscribersSummary
+	getSubscribersSummary,
+	getNOCTaskSummary
 } from '#lib/server/api';
 import type {
 	Device,
 	InterfaceInfo,
+	NocTaskSummary,
 	PingDeviceTargetHealth,
 	SubscriberSummary,
 	TrafficPoint
@@ -30,25 +32,29 @@ export const load: PageServerLoad = async ({ url }) => {
 	let traffic: TrafficPoint[] = [];
 	let pingHealth: PingDeviceTargetHealth[] = [];
 	let subscriberSummary: SubscriberSummary | null = null;
+	let taskSummary: NocTaskSummary | null = null;
 	let apiError: string | null = null;
 
 	try {
-		const [deviceRows, interfaceRows, trafficRows, healthRows, subSummary] = await Promise.all([
-			listDevices(),
-			device > 0
-				? listInterfaces(device).catch(() => [] as InterfaceInfo[])
-				: Promise.resolve([] as InterfaceInfo[]),
-			(device > 0 ? listDeviceTraffic(device, iface, range) : listTraffic(range)).catch(
-				() => [] as TrafficPoint[]
-			),
-			listDevicePingHealth().catch(() => [] as PingDeviceTargetHealth[]),
-			getSubscribersSummary().catch(() => null)
-		]);
+		const [deviceRows, interfaceRows, trafficRows, healthRows, subSummary, tSummary] =
+			await Promise.all([
+				listDevices(),
+				device > 0
+					? listInterfaces(device).catch(() => [] as InterfaceInfo[])
+					: Promise.resolve([] as InterfaceInfo[]),
+				(device > 0 ? listDeviceTraffic(device, iface, range) : listTraffic(range)).catch(
+					() => [] as TrafficPoint[]
+				),
+				listDevicePingHealth().catch(() => [] as PingDeviceTargetHealth[]),
+				getSubscribersSummary().catch(() => null),
+				getNOCTaskSummary().catch(() => null)
+			]);
 		devices = deviceRows;
 		interfaces = interfaceRows;
 		traffic = trafficRows;
 		pingHealth = healthRows;
 		subscriberSummary = subSummary;
+		taskSummary = tSummary;
 	} catch (err) {
 		console.error('Gagal memuat data dashboard:', err);
 		apiError = 'Tidak dapat terhubung ke API monitoring. Pastikan service api berjalan.';
@@ -60,6 +66,7 @@ export const load: PageServerLoad = async ({ url }) => {
 		traffic,
 		pingHealth,
 		subscriberSummary,
+		taskSummary,
 		range,
 		rangeLabels,
 		device,

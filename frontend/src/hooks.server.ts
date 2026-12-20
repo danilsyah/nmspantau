@@ -28,6 +28,14 @@ const ROUTE_PERMISSIONS: Array<{ match: (pathname: string) => boolean; permissio
 		permission: 'alerts.view'
 	},
 	{
+		match: (pathname) => pathname === '/reports' || pathname.startsWith('/reports/'),
+		permission: 'reports.view'
+	},
+	{
+		match: (pathname) => pathname === '/tasks' || pathname.startsWith('/tasks/'),
+		permission: 'tasks.view'
+	},
+	{
 		match: (pathname) => pathname === '/settings/users' || pathname.startsWith('/settings/users/'),
 		permission: 'users.view'
 	},

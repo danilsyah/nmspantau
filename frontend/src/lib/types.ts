@@ -545,3 +545,204 @@ export interface SubscriberAlertSettingsInput {
 	dropPercent: number;
 	minSessions: number;
 }
+
+export type ReportMode = 'range' | 'monthly' | 'yearly';
+
+export interface ReportPeriod {
+	mode: ReportMode;
+	label: string;
+	fromDate: string;
+	toDate: string;
+	groupBy: 'day' | 'month';
+	daysCount: number;
+}
+
+export interface ReportHealth {
+	score: number;
+	grade: 'A' | 'B' | 'C' | 'D';
+	label: string;
+	breakdown: {
+		availability: number;
+		internet: number;
+		stability: number;
+		optical: number;
+	};
+}
+
+export interface ReportPingTarget {
+	targetKey: string;
+	targetName: string;
+	targetHost: string;
+	checkCount: number;
+	uptimePct: number;
+	avgLatencyMs: number | null;
+	maxLatencyMs: number | null;
+	avgPacketLoss: number | null;
+}
+
+export interface ReportInternetQuality {
+	deviceUptimePct: number | null;
+	avgLatencyMs: number | null;
+	maxLatencyMs: number | null;
+	avgPacketLoss: number | null;
+	totalSamples: number;
+	totalPingChecks: number;
+	pingTargets: ReportPingTarget[];
+}
+
+export interface ReportSubscriberQuality {
+	avgPppoe: number;
+	maxPppoe: number;
+	avgHotspot: number;
+	maxHotspot: number;
+	avgTotal: number;
+	maxTotal: number;
+	onuTotal: number;
+	onuOnline: number;
+	onuOffline: number;
+	onuWeakSignal: number;
+	onuOnlinePct: number;
+}
+
+export interface ReportUnstableSubject {
+	deviceId: number;
+	deviceName: string;
+	category: 'pppoe' | 'onu' | 'interface';
+	subjectKey: string;
+	subjectName: string;
+	transitions: number;
+	offlineCount: number;
+	onlineCount: number;
+	severity: 'flapping' | 'intermittent' | 'unstable';
+	lastEventAt: string;
+}
+
+export interface ReportStability {
+	totalIncidents: number;
+	offlineEvents: number;
+	onlineEvents: number;
+	flappingSubjects: number;
+	intermittentSubjects: number;
+	topUnstable: ReportUnstableSubject[];
+}
+
+export interface ReportTraffic {
+	avgRxBps: number;
+	maxRxBps: number;
+	avgTxBps: number;
+	maxTxBps: number;
+}
+
+export interface ReportTaskSummary {
+	createdInPeriod: number;
+	completedInPeriod: number;
+	activeNow: number;
+	overdueNow: number;
+}
+
+export interface ReportTrendBucket {
+	bucket: string;
+	label: string;
+	uptimePct: number | null;
+	avgLatencyMs: number | null;
+	avgPacketLoss: number | null;
+	avgPppoe: number;
+	maxPppoe: number;
+	avgHotspot: number;
+	maxHotspot: number;
+	incidents: number;
+	avgRxBps: number;
+	avgTxBps: number;
+}
+
+export interface NOCReport {
+	period: ReportPeriod;
+	deviceId: number;
+	deviceName: string;
+	health: ReportHealth;
+	internet: ReportInternetQuality;
+	subscribers: ReportSubscriberQuality;
+	stability: ReportStability;
+	traffic: ReportTraffic;
+	tasks: ReportTaskSummary;
+	series: ReportTrendBucket[];
+	generatedAt: string;
+}
+
+export type NocTaskStatus = 'backlog' | 'todo' | 'in_progress' | 'done';
+export type NocTaskPriority = 'low' | 'medium' | 'high' | 'critical';
+export type NocTaskCategory = 'outage' | 'optical' | 'maintenance' | 'installation' | 'other';
+
+export interface NocTask {
+	id: number;
+	title: string;
+	description: string;
+	status: NocTaskStatus;
+	priority: NocTaskPriority;
+	category: NocTaskCategory;
+	deviceId: number | null;
+	deviceName: string;
+	subjectName: string;
+	assigneeId: number | null;
+	assigneeName: string;
+	createdBy: number | null;
+	creatorName: string;
+	dueAt: string | null;
+	overdue: boolean;
+	resolutionNote: string;
+	completedAt: string | null;
+	position: number;
+	createdAt: string;
+	updatedAt: string;
+}
+
+export interface NocTaskAssignee {
+	id: number;
+	name: string;
+	roleName: string;
+}
+
+export interface NocTaskSummary {
+	total: number;
+	backlog: number;
+	todo: number;
+	inProgress: number;
+	done: number;
+	active: number;
+	overdue: number;
+}
+
+export interface NocTaskInput {
+	title: string;
+	description?: string;
+	status: NocTaskStatus;
+	priority: NocTaskPriority;
+	category: NocTaskCategory;
+	deviceId?: number | null;
+	subjectName?: string;
+	assigneeId?: number | null;
+	dueAt?: string | null;
+	resolutionNote?: string;
+}
+
+export const TASK_STATUS_LABELS: Record<NocTaskStatus, string> = {
+	backlog: 'Backlog',
+	todo: 'Todo',
+	in_progress: 'In Progress',
+	done: 'Done'
+};
+
+export const TASK_PRIORITY_LABELS: Record<NocTaskPriority, string> = {
+	low: 'Rendah',
+	medium: 'Sedang',
+	high: 'Tinggi',
+	critical: 'Kritis'
+};
+
+export const TASK_CATEGORY_LABELS: Record<NocTaskCategory, string> = {
+	outage: 'Gangguan',
+	optical: 'Redaman',
+	maintenance: 'Perawatan',
+	installation: 'Instalasi',
+	other: 'Lainnya'
+};

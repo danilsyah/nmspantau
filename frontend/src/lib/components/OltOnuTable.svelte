@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
+	import { page as appPage } from '$app/state';
 	import { SvelteSet } from 'svelte/reactivity';
 	import '#lib/styles/onus.css';
 	import StatGrid from '#lib/components/StatGrid.svelte';
@@ -55,6 +56,33 @@
 	let sortDirection = $state<SortDirection>('asc');
 	let page = $state(1);
 	let pageSize = $state(25);
+	const canManageTasks = $derived(
+		((appPage.data.permissions as string[] | undefined) ?? []).includes('tasks.manage')
+	);
+
+	function onuTaskQuery(item: OnuRow): string {
+		const isWeak = item.rxPowerDbm !== null && item.rxPowerDbm < RX_GRADE_THRESHOLDS.weakBelow;
+		const title = isWeak
+			? `Cek redaman lemah ONU ${item.displayName} (${item.rxPowerDbm?.toFixed(2)} dBm)`
+			: item.status === 'offline'
+				? `Cek ONU offline ${item.displayName}`
+				: `Perawatan ONU ${item.displayName}`;
+		const prio =
+			item.status === 'offline' ||
+			(item.rxPowerDbm !== null && item.rxPowerDbm < RX_GRADE_THRESHOLDS.criticalBelow)
+				? 'critical'
+				: 'high';
+		const subject = `${item.ponPort || 'PON'} · ONU #${item.onuNumber} (${item.displayName})`;
+		const parts = [
+			'new=1',
+			`title=${encodeURIComponent(title)}`,
+			`deviceId=${item.deviceId}`,
+			`subject=${encodeURIComponent(subject)}`,
+			'category=optical',
+			`priority=${prio}`
+		];
+		return `?${parts.join('&')}`;
+	}
 	let editingOnuId = $state<number | null>(null);
 	let aliasDraft = $state('');
 	let syncing = $state(false);
@@ -392,6 +420,9 @@
 						{@render sortableHeader('rxPower', 'Redaman Tx / Rx')}
 						{@render sortableHeader('grade', 'Grade Rx')}
 						{@render sortableHeader('uptime', 'Uptime / Downtime')}
+						{#if canManageTasks}
+							<th>Aksi</th>
+						{/if}
 					</tr>
 				</thead>
 				<tbody>
@@ -545,6 +576,13 @@
 									<span class="onu-sub">—</span>
 								{/if}
 							</td>
+							{#if canManageTasks}
+								<td>
+									<a class="btn small ghost" href="{resolve('/tasks')}{onuTaskQuery(item)}">
+										+ Tugas
+									</a>
+								</td>
+							{/if}
 						</tr>
 					{/each}
 				</tbody>

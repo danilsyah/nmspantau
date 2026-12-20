@@ -20,6 +20,8 @@
 	);
 	const isAnomalies = $derived(pathname === '/anomalies' || pathname.startsWith('/anomalies/'));
 	const isAlerts = $derived(pathname === '/alerts' || pathname.startsWith('/alerts/'));
+	const isReports = $derived(pathname === '/reports' || pathname.startsWith('/reports/'));
+	const isTasks = $derived(pathname === '/tasks' || pathname.startsWith('/tasks/'));
 	const isDevices = $derived(pathname === '/devices' || pathname.startsWith('/devices/'));
 	const isSettings = $derived(pathname === '/settings' || pathname.startsWith('/settings/'));
 	const isSettingsGeneral = $derived(pathname === '/settings');
@@ -263,6 +265,49 @@
 							<path d="M10 21h4" stroke-linecap="round" />
 						</svg>
 						Notifikasi
+					</a>
+				{/if}
+				{#if can('reports.view')}
+					<a
+						class="nav-item"
+						class:active={isReports}
+						href={resolve('/reports')}
+						aria-current={isReports ? 'page' : undefined}
+					>
+						<svg
+							width="17"
+							height="17"
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="2"
+						>
+							<path d="M3 3v18h18" stroke-linecap="round" stroke-linejoin="round" />
+							<path d="M7 14l4-4 3 3 5-6" stroke-linecap="round" stroke-linejoin="round" />
+						</svg>
+						Laporan NOC
+					</a>
+				{/if}
+				{#if can('tasks.view')}
+					<a
+						class="nav-item"
+						class:active={isTasks}
+						href={resolve('/tasks')}
+						aria-current={isTasks ? 'page' : undefined}
+					>
+						<svg
+							width="17"
+							height="17"
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="2"
+						>
+							<rect x="3" y="4" width="6" height="16" rx="1.5" />
+							<rect x="10.5" y="4" width="6" height="11" rx="1.5" />
+							<rect x="18" y="4" width="3" height="7" rx="1" />
+						</svg>
+						Tugas NOC
 					</a>
 				{/if}
 

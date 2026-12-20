@@ -1,0 +1,524 @@
+<script lang="ts">
+	import { resolve } from '$app/paths';
+	import '#lib/styles/reports.css';
+	import ReportTrendChart from '#lib/components/ReportTrendChart.svelte';
+	import StatGrid from '#lib/components/StatGrid.svelte';
+	import {
+		formatBps,
+		formatDateTime,
+		formatLatency,
+		formatPercent,
+		formatShortDateTime
+	} from '#lib/format';
+	import type { ReportMode } from '#lib/types';
+	import type { ActionData, PageData } from './$types';
+
+	let { data, form }: { data: PageData; form: ActionData } = $props();
+
+	let mode = $derived<ReportMode>(data.query.mode ?? 'monthly');
+	let fromDate = $derived(data.query.from ?? data.report?.period.fromDate ?? '');
+	let toDate = $derived(data.query.to ?? data.report?.period.toDate ?? '');
+	let year = $derived(data.query.year ?? new Date().getFullYear());
+	let month = $derived(data.query.month ?? new Date().getMonth() + 1);
+	let deviceId = $derived(data.query.deviceId ? String(data.query.deviceId) : '');
+	let chartMetric = $state<'incidents' | 'subscribers' | 'latency' | 'traffic'>('incidents');
+
+	const report = $derived(data.report);
+	const currentYear = new Date().getFullYear();
+	const years = Array.from({ length: 5 }, (_, i) => currentYear - i);
+	const months = [
+		{ value: 1, label: 'Januari' },
+		{ value: 2, label: 'Februari' },
+		{ value: 3, label: 'Maret' },
+		{ value: 4, label: 'April' },
+		{ value: 5, label: 'Mei' },
+		{ value: 6, label: 'Juni' },
+		{ value: 7, label: 'Juli' },
+		{ value: 8, label: 'Agustus' },
+		{ value: 9, label: 'September' },
+		{ value: 10, label: 'Oktober' },
+		{ value: 11, label: 'November' },
+		{ value: 12, label: 'Desember' }
+	];
+
+	function csvQueryString(): string {
+		const parts: string[] = [`mode=${encodeURIComponent(mode)}`];
+		if (mode === 'range') {
+			if (fromDate) parts.push(`from=${encodeURIComponent(fromDate)}`);
+			if (toDate) parts.push(`to=${encodeURIComponent(toDate)}`);
+		} else if (mode === 'monthly') {
+			parts.push(`year=${year}`, `month=${month}`);
+		} else {
+			parts.push(`year=${year}`);
+		}
+		if (deviceId) parts.push(`deviceId=${encodeURIComponent(deviceId)}`);
+		return `?${parts.join('&')}`;
+	}
+
+	function pillarTone(score: number): 'good' | 'warn' | 'bad' {
+		if (score >= 85) return 'good';
+		if (score >= 65) return 'warn';
+		return 'bad';
+	}
+
+	function gradeClass(grade: string): string {
+		return `grade-${grade.toLowerCase()}`;
+	}
+
+	function printReport() {
+		window.print();
+	}
+</script>
+
+<svelte:head>
+	<title>Laporan NOC · {data.appName} NMS</title>
+</svelte:head>
+
+{#if report}
+	<div class="report-print-head">
+		<div>
+			<h1>Laporan Kualitas Jaringan NOC · {data.appName}</h1>
+			<p>
+				Periode: <strong>{report.period.label}</strong> · Cakupan:
+				<strong>{report.deviceName || 'Semua Perangkat'}</strong>
+			</p>
+		</div>
+		<p>Dicetak: {formatDateTime(report.generatedAt)}</p>
+	</div>
+{/if}
+
+<div class="page-header">
+	<div>
+		<p class="eyebrow">Monitoring · Laporan Eksekutif &amp; Operasional</p>
+		<h1>Laporan NOC</h1>
+		<p class="muted">
+			Ringkasan kualitas jaringan internet, kondisi koneksi pelanggan, kestabilan koneksi, kapasitas
+			trafik, dan rekap tugas NOC berdasarkan rentang tanggal, bulanan, atau tahunan.
+		</p>
+	</div>
+	<div class="report-actions">
+		<a class="btn ghost" href="{resolve('/api/reports/csv')}{csvQueryString()}" download>
+			Export CSV
+		</a>
+		<button class="btn ghost" type="button" onclick={printReport}>Cetak / PDF</button>
+		<form method="POST" action="?/sendSummary">
+			<input type="hidden" name="mode" value={mode} />
+			<input type="hidden" name="from" value={fromDate} />
+			<input type="hidden" name="to" value={toDate} />
+			<input type="hidden" name="year" value={year} />
+			<input type="hidden" name="month" value={month} />
+			<input type="hidden" name="deviceId" value={deviceId} />
+			<button class="btn primary" type="submit">Kirim ke WA / Telegram</button>
+		</form>
+	</div>
+</div>
+
+{#if data.apiError}
+	<div class="banner danger" role="alert">{data.apiError}</div>
+{/if}
+{#if form?.error}
+	<div class="banner danger" role="alert">{form.error}</div>
+{/if}
+{#if form?.notice}
+	<div class="banner success" role="status">{form.notice}</div>
+{/if}
+
+<form class="report-filter-bar" method="GET" action={resolve('/reports')}>
+	<div class="report-filter-group">
+		<span class="report-filter-label">Mode Periode</span>
+		<div class="filter-tabs" role="group" aria-label="Pilih mode periode laporan">
+			<button type="button" class:active={mode === 'range'} onclick={() => (mode = 'range')}>
+				Rentang Tanggal
+			</button>
+			<button type="button" class:active={mode === 'monthly'} onclick={() => (mode = 'monthly')}>
+				Bulanan
+			</button>
+			<button type="button" class:active={mode === 'yearly'} onclick={() => (mode = 'yearly')}>
+				Tahunan
+			</button>
+		</div>
+		<input type="hidden" name="mode" value={mode} />
+	</div>
+
+	{#if mode === 'range'}
+		<div class="report-filter-group">
+			<label for="rep-from">Dari Tanggal</label>
+			<input id="rep-from" type="date" name="from" bind:value={fromDate} required />
+		</div>
+		<div class="report-filter-group">
+			<label for="rep-to">Sampai Tanggal</label>
+			<input id="rep-to" type="date" name="to" bind:value={toDate} required />
+		</div>
+	{:else if mode === 'monthly'}
+		<div class="report-filter-group">
+			<label for="rep-month">Bulan</label>
+			<select id="rep-month" class="pon-select" name="month" bind:value={month}>
+				{#each months as m (m.value)}
+					<option value={m.value}>{m.label}</option>
+				{/each}
+			</select>
+		</div>
+		<div class="report-filter-group">
+			<label for="rep-year">Tahun</label>
+			<select id="rep-year" class="pon-select" name="year" bind:value={year}>
+				{#each years as y (y)}
+					<option value={y}>{y}</option>
+				{/each}
+			</select>
+		</div>
+	{:else}
+		<div class="report-filter-group">
+			<label for="rep-year-only">Tahun</label>
+			<select id="rep-year-only" class="pon-select" name="year" bind:value={year}>
+				{#each years as y (y)}
+					<option value={y}>{y}</option>
+				{/each}
+			</select>
+		</div>
+	{/if}
+
+	<div class="report-filter-group">
+		<label for="rep-device">Perangkat</label>
+		<select id="rep-device" class="pon-select" name="deviceId" bind:value={deviceId}>
+			<option value="">Semua perangkat</option>
+			{#each data.devices as dev (dev.id)}
+				<option value={String(dev.id)}>{dev.name}</option>
+			{/each}
+		</select>
+	</div>
+
+	<button class="btn primary" type="submit">Tampilkan Laporan</button>
+</form>
+
+{#if report}
+	<section class="health-hero" aria-label="Skor kesehatan jaringan">
+		<div class="health-score-box">
+			<div class={`health-grade-circle ${gradeClass(report.health.grade)}`}>
+				{report.health.grade}
+			</div>
+			<div class="health-score-meta">
+				<span class="health-score-eyebrow">Skor Kesehatan</span>
+				<span class="health-score-num">{report.health.score.toFixed(1)}<span>/100</span></span>
+				<span class="health-score-label">{report.health.label} · {report.period.label}</span>
+			</div>
+		</div>
+
+		<div class="health-breakdown">
+			<div class="health-pillar">
+				<div class="health-pillar-head">
+					<span>Ketersediaan Perangkat</span>
+					<strong>{report.health.breakdown.availability.toFixed(1)}</strong>
+				</div>
+				<div class="health-bar-track">
+					<div
+						class={`health-bar-fill ${pillarTone(report.health.breakdown.availability)}`}
+						style={`width: ${report.health.breakdown.availability}%`}
+					></div>
+				</div>
+			</div>
+			<div class="health-pillar">
+				<div class="health-pillar-head">
+					<span>Kualitas Internet</span>
+					<strong>{report.health.breakdown.internet.toFixed(1)}</strong>
+				</div>
+				<div class="health-bar-track">
+					<div
+						class={`health-bar-fill ${pillarTone(report.health.breakdown.internet)}`}
+						style={`width: ${report.health.breakdown.internet}%`}
+					></div>
+				</div>
+			</div>
+			<div class="health-pillar">
+				<div class="health-pillar-head">
+					<span>Kestabilan Koneksi</span>
+					<strong>{report.health.breakdown.stability.toFixed(1)}</strong>
+				</div>
+				<div class="health-bar-track">
+					<div
+						class={`health-bar-fill ${pillarTone(report.health.breakdown.stability)}`}
+						style={`width: ${report.health.breakdown.stability}%`}
+					></div>
+				</div>
+			</div>
+			<div class="health-pillar">
+				<div class="health-pillar-head">
+					<span>Kesehatan Optik ONU</span>
+					<strong>{report.health.breakdown.optical.toFixed(1)}</strong>
+				</div>
+				<div class="health-bar-track">
+					<div
+						class={`health-bar-fill ${pillarTone(report.health.breakdown.optical)}`}
+						style={`width: ${report.health.breakdown.optical}%`}
+					></div>
+				</div>
+			</div>
+		</div>
+	</section>
+
+	<StatGrid
+		label="Ringkasan KPI laporan NOC"
+		items={[
+			{
+				label: 'Uptime Perangkat',
+				value: formatPercent(report.internet.deviceUptimePct),
+				hint: `${report.internet.totalSamples.toLocaleString('id-ID')} sampel polling`,
+				tone:
+					(report.internet.deviceUptimePct ?? 100) >= 99
+						? 'success'
+						: (report.internet.deviceUptimePct ?? 100) >= 95
+							? 'warning'
+							: 'danger'
+			},
+			{
+				label: 'Latency & Packet Loss',
+				value: formatLatency(report.internet.avgLatencyMs),
+				hint: `Puncak ${formatLatency(report.internet.maxLatencyMs)} · Loss ${formatPercent(report.internet.avgPacketLoss)}`,
+				tone: (report.internet.avgPacketLoss ?? 0) <= 1 ? 'primary' : 'warning'
+			},
+			{
+				label: 'Puncak Pelanggan Aktif',
+				value: report.subscribers.maxTotal,
+				hint: `PPPoE max ${report.subscribers.maxPppoe} · Hotspot max ${report.subscribers.maxHotspot}`,
+				tone: 'success'
+			},
+			{
+				label: 'Insiden Putus',
+				value: report.stability.offlineEvents,
+				hint: `${report.stability.flappingSubjects} flapping · ${report.stability.intermittentSubjects} intermittent`,
+				tone: report.stability.flappingSubjects > 0 ? 'danger' : 'warning'
+			}
+		]}
+	/>
+
+	<section class="card">
+		<div class="card-head">
+			<div>
+				<h2 class="card-title">
+					Tren {report.period.groupBy === 'month' ? 'Bulanan' : 'Harian'} ({report.period.label})
+				</h2>
+				<p class="card-subtitle">
+					Bandingkan perkembangan insiden, jumlah pelanggan aktif, latency, dan trafik selama
+					periode laporan.
+				</p>
+			</div>
+			<div class="filter-tabs no-print" role="group" aria-label="Pilih metrik grafik">
+				<button
+					type="button"
+					class:active={chartMetric === 'incidents'}
+					onclick={() => (chartMetric = 'incidents')}
+				>
+					Insiden Putus
+				</button>
+				<button
+					type="button"
+					class:active={chartMetric === 'subscribers'}
+					onclick={() => (chartMetric = 'subscribers')}
+				>
+					Pelanggan Aktif
+				</button>
+				<button
+					type="button"
+					class:active={chartMetric === 'latency'}
+					onclick={() => (chartMetric = 'latency')}
+				>
+					Latency
+				</button>
+				<button
+					type="button"
+					class:active={chartMetric === 'traffic'}
+					onclick={() => (chartMetric = 'traffic')}
+				>
+					Trafik
+				</button>
+			</div>
+		</div>
+		<ReportTrendChart series={report.series} metric={chartMetric} />
+	</section>
+
+	<div class="report-grid-2">
+		<section class="card">
+			<div class="card-head">
+				<div>
+					<h2 class="card-title">Kondisi Koneksi Pelanggan &amp; Optik</h2>
+					<p class="card-subtitle">Ringkasan PPPoE, Hotspot, dan kesehatan ONU OLT.</p>
+				</div>
+			</div>
+			<div class="report-kv-grid">
+				<div class="report-kv">
+					<span>PPPoE Aktif</span>
+					<strong>{Math.round(report.subscribers.avgPppoe)} / {report.subscribers.maxPppoe}</strong>
+					<small>Rata-rata harian / puncak sesi</small>
+				</div>
+				<div class="report-kv">
+					<span>Hotspot Aktif</span>
+					<strong>
+						{Math.round(report.subscribers.avgHotspot)} / {report.subscribers.maxHotspot}
+					</strong>
+					<small>Rata-rata harian / puncak sesi</small>
+				</div>
+				<div class="report-kv">
+					<span>ONU OLT Online</span>
+					<strong>{report.subscribers.onuOnline} / {report.subscribers.onuTotal}</strong>
+					<small>
+						{report.subscribers.onuOnlinePct.toFixed(1)}% online · {report.subscribers.onuOffline}
+						offline
+					</small>
+				</div>
+				<div class="report-kv">
+					<span>ONU Redaman Lemah</span>
+					<strong>{report.subscribers.onuWeakSignal}</strong>
+					<small>Redaman Rx di bawah -27 dBm</small>
+				</div>
+			</div>
+		</section>
+
+		<section class="card">
+			<div class="card-head">
+				<div>
+					<h2 class="card-title">Trafik Kapasitas &amp; Rekap Tugas NOC</h2>
+					<p class="card-subtitle">Throughput jaringan dan progres penyelesaian pekerjaan NOC.</p>
+				</div>
+				<a class="btn small ghost no-print" href={resolve('/tasks')}>Buka Tugas NOC</a>
+			</div>
+			<div class="report-kv-grid">
+				<div class="report-kv">
+					<span>Download (Rx)</span>
+					<strong>{formatBps(report.traffic.avgRxBps)}</strong>
+					<small>Puncak: {formatBps(report.traffic.maxRxBps)}</small>
+				</div>
+				<div class="report-kv">
+					<span>Upload (Tx)</span>
+					<strong>{formatBps(report.traffic.avgTxBps)}</strong>
+					<small>Puncak: {formatBps(report.traffic.maxTxBps)}</small>
+				</div>
+				<div class="report-kv">
+					<span>Tugas Selesai (Periode Ini)</span>
+					<strong>{report.tasks.completedInPeriod}</strong>
+					<small>{report.tasks.createdInPeriod} tugas dibuat pada periode ini</small>
+				</div>
+				<div class="report-kv">
+					<span>Tugas Aktif Saat Ini</span>
+					<strong>{report.tasks.activeNow}</strong>
+					<small>{report.tasks.overdueNow} melewati tenggat waktu</small>
+				</div>
+			</div>
+		</section>
+	</div>
+
+	<section class="card">
+		<div class="card-head">
+			<div>
+				<h2 class="card-title">Kualitas Jaringan Internet per Target Ping</h2>
+				<p class="card-subtitle">
+					Rekap availability, latency rata-rata/puncak, dan packet loss untuk tiap target ping
+					upstream/DNS.
+				</p>
+			</div>
+			<span class="chip">{report.internet.totalPingChecks.toLocaleString('id-ID')} cek ping</span>
+		</div>
+
+		{#if report.internet.pingTargets.length === 0}
+			<div class="empty">
+				<h3>Belum ada data ping pada periode ini</h3>
+				<p>Data ping target akan terisi otomatis setelah collector menjalankan uji ping.</p>
+			</div>
+		{:else}
+			<div class="table-wrap">
+				<table class="data-table">
+					<thead>
+						<tr>
+							<th>Target Ping</th>
+							<th>Host</th>
+							<th>Uptime</th>
+							<th>Latency Rata-rata</th>
+							<th>Latency Puncak</th>
+							<th>Packet Loss</th>
+							<th>Total Cek</th>
+						</tr>
+					</thead>
+					<tbody>
+						{#each report.internet.pingTargets as target (target.targetKey)}
+							<tr>
+								<td><strong>{target.targetName || target.targetKey}</strong></td>
+								<td class="mono">{target.targetHost || '—'}</td>
+								<td class="mono">{target.uptimePct.toFixed(2)}%</td>
+								<td class="mono">{formatLatency(target.avgLatencyMs)}</td>
+								<td class="mono">{formatLatency(target.maxLatencyMs)}</td>
+								<td class="mono">{formatPercent(target.avgPacketLoss)}</td>
+								<td class="mono">{target.checkCount.toLocaleString('id-ID')}</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</div>
+		{/if}
+	</section>
+
+	<section class="card">
+		<div class="card-head">
+			<div>
+				<h2 class="card-title">Top 10 Pelanggan / ONU Paling Sering Bermasalah</h2>
+				<p class="card-subtitle">
+					Subjek dengan frekuensi putus-sambung tertinggi selama {report.period.label} untuk
+					prioritas pengecekan lapangan.
+				</p>
+			</div>
+			<span class="chip">{report.stability.totalIncidents} total transisi</span>
+		</div>
+
+		{#if report.stability.topUnstable.length === 0}
+			<div class="empty">
+				<h3>Tidak ada subjek berulang bermasalah</h3>
+				<p>Koneksi pelanggan dan ONU terpantau stabil pada periode {report.period.label}.</p>
+			</div>
+		{:else}
+			<div class="table-wrap">
+				<table class="data-table">
+					<thead>
+						<tr>
+							<th>#</th>
+							<th>Subjek &amp; Perangkat</th>
+							<th>Kategori</th>
+							<th>Tingkat</th>
+							<th>Transisi (Putus / Pulih)</th>
+							<th>Kejadian Terakhir</th>
+						</tr>
+					</thead>
+					<tbody>
+						{#each report.stability.topUnstable as item, idx (`${item.deviceId}-${item.subjectKey}`)}
+							<tr>
+								<td class="mono">{idx + 1}</td>
+								<td>
+									<div class="onu-duration">
+										<strong>{item.subjectName}</strong>
+										<span class="onu-sub">{item.deviceName}</span>
+									</div>
+								</td>
+								<td><span class="chip">{item.category.toUpperCase()}</span></td>
+								<td>
+									<span
+										class="status"
+										class:offline={item.severity === 'flapping'}
+										class:anomaly={item.severity === 'intermittent'}
+										class:unknown={item.severity === 'unstable'}
+									>
+										{item.severity === 'flapping'
+											? 'Flapping'
+											: item.severity === 'intermittent'
+												? 'Intermittent'
+												: 'Tidak Stabil'}
+									</span>
+								</td>
+								<td class="mono">
+									<strong>{item.transitions}x</strong> ({item.offlineCount} putus · {item.onlineCount}
+									pulih)
+								</td>
+								<td class="mono">{formatShortDateTime(item.lastEventAt)} WIB</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</div>
+		{/if}
+	</section>
+{/if}

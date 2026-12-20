@@ -15,6 +15,8 @@ import (
 	"nmsjaringanku/backend/internal/device"
 	"nmsjaringanku/backend/internal/metrics"
 	"nmsjaringanku/backend/internal/mikrotikcheck"
+	"nmsjaringanku/backend/internal/nocreport"
+	"nmsjaringanku/backend/internal/noctask"
 	"nmsjaringanku/backend/internal/oltonu"
 	"nmsjaringanku/backend/internal/ping"
 	"nmsjaringanku/backend/internal/rbac"
@@ -32,6 +34,8 @@ type Server struct {
 	oltonus     oltonu.Store
 	oltPoller   oltonu.Poller
 	subscribers subscribers.Store
+	nocReports  nocreport.Store
+	nocTasks    noctask.Store
 	alerts      alert.Store
 	anomalies   anomaly.Store
 	appSettings appsettings.Store
@@ -59,9 +63,13 @@ func New(devices device.Store, metricStore metrics.Store, interfaceStore metrics
 	}
 	var onuStore oltonu.Store
 	var subscriberStore subscribers.Store
+	var nocReportStore nocreport.Store
+	var nocTaskStore noctask.Store
 	if db != nil {
 		onuStore = oltonu.NewMySQLStore(db)
 		subscriberStore = subscribers.NewMySQLStore(db)
+		nocReportStore = nocreport.NewMySQLStore(db)
+		nocTaskStore = noctask.NewMySQLStore(db)
 	}
 	var alertStore alert.Store
 	var anomalyStore anomaly.Store
@@ -95,6 +103,8 @@ func New(devices device.Store, metricStore metrics.Store, interfaceStore metrics
 		oltonus:     onuStore,
 		oltPoller:   oltonu.NewSNMPPoller(40 * time.Second),
 		subscribers: subscriberStore,
+		nocReports:  nocReportStore,
+		nocTasks:    nocTaskStore,
 		alerts:      alertStore,
 		anomalies:   anomalyStore,
 		appSettings: appSettingsStore,
@@ -138,6 +148,20 @@ func (s *Server) WithAnomalies(store anomaly.Store) *Server {
 func (s *Server) WithSubscribers(store subscribers.Store) *Server {
 	if store != nil {
 		s.subscribers = store
+	}
+	return s
+}
+
+func (s *Server) WithNOCReports(store nocreport.Store) *Server {
+	if store != nil {
+		s.nocReports = store
+	}
+	return s
+}
+
+func (s *Server) WithNOCTasks(store noctask.Store) *Server {
+	if store != nil {
+		s.nocTasks = store
 	}
 	return s
 }
@@ -227,6 +251,15 @@ func (s *Server) Router() http.Handler {
 	v1.GET("/anomalies", s.authorize(rbac.PermissionAnomaliesView), s.listAnomalies)
 	v1.GET("/subscribers", s.authorize(rbac.PermissionSubscribersView), s.listSubscribers)
 	v1.GET("/subscribers/summary", s.authorize(rbac.PermissionDashboardView), s.getSubscribersSummary)
+	v1.GET("/reports/noc", s.authorize(rbac.PermissionReportsView), s.getNOCReport)
+	v1.GET("/reports/noc/csv", s.authorize(rbac.PermissionReportsView), s.downloadNOCReportCSV)
+	v1.POST("/reports/noc/send", s.authorize(rbac.PermissionReportsView), s.sendNOCReportSummary)
+	v1.GET("/tasks", s.authorize(rbac.PermissionTasksView), s.listNOCTasks)
+	v1.GET("/tasks/summary", s.authorize(rbac.PermissionDashboardView), s.getNOCTaskSummary)
+	v1.POST("/tasks", s.authorize(rbac.PermissionTasksManage), s.createNOCTask)
+	v1.PUT("/tasks/:id", s.authorize(rbac.PermissionTasksManage), s.updateNOCTask)
+	v1.PATCH("/tasks/:id/move", s.authorize(rbac.PermissionTasksManage), s.moveNOCTask)
+	v1.DELETE("/tasks/:id", s.authorize(rbac.PermissionTasksManage), s.deleteNOCTask)
 	v1.GET("/settings/app-name", s.getAppName)
 	v1.GET("/settings/branding", s.authorize(rbac.PermissionSettingsView), s.getBrandingSettings)
 	v1.PUT("/settings/branding", s.authorize(rbac.PermissionSettingsMgmt), s.updateBrandingSettings)

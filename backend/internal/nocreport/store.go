@@ -1,0 +1,788 @@
+package nocreport
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"math"
+	"sort"
+	"strings"
+	"time"
+)
+
+const DefaultRollupRetentionDays = 365 * 3 // 3 years
+
+type Store interface {
+	RefreshRollups(ctx context.Context, daysBack int) error
+	PruneRollupsBefore(ctx context.Context, cutoffDate time.Time) error
+	Generate(ctx context.Context, filter Filter) (Report, error)
+}
+
+type MySQLStore struct {
+	db    *sql.DB
+	nowFn func() time.Time
+}
+
+func NewMySQLStore(db *sql.DB) *MySQLStore {
+	return &MySQLStore{
+		db:    db,
+		nowFn: func() time.Time { return time.Now().UTC() },
+	}
+}
+
+// RefreshRollups aggregates raw telemetry for the most recent daysBack WIB days
+// into daily rollup tables so monthly/yearly reports stay fast and tiny.
+func (s *MySQLStore) RefreshRollups(ctx context.Context, daysBack int) error {
+	if daysBack < 1 {
+		daysBack = 1
+	}
+	nowWIB := s.nowFn().In(jakarta)
+	startWIB := time.Date(nowWIB.Year(), nowWIB.Month(), nowWIB.Day(), 0, 0, 0, 0, jakarta).AddDate(0, 0, -(daysBack - 1))
+	startUTC := startWIB.UTC()
+
+	if _, err := s.db.ExecContext(ctx,
+		`INSERT INTO daily_device_rollups (
+			day_date, device_id, sample_count, reachable_count,
+			avg_latency_ms, max_latency_ms, avg_packet_loss,
+			avg_rx_bps, max_rx_bps, avg_tx_bps, max_tx_bps
+		)
+		SELECT DATE(recorded_at + INTERVAL 7 HOUR) AS day_date,
+		       device_id,
+		       COUNT(*) AS sample_count,
+		       SUM(CASE WHEN reachable THEN 1 ELSE 0 END) AS reachable_count,
+		       AVG(latency_ms) AS avg_latency_ms,
+		       MAX(latency_ms) AS max_latency_ms,
+		       AVG(packet_loss) AS avg_packet_loss,
+		       CAST(AVG(rx_bps) AS UNSIGNED) AS avg_rx_bps,
+		       MAX(rx_bps) AS max_rx_bps,
+		       CAST(AVG(tx_bps) AS UNSIGNED) AS avg_tx_bps,
+		       MAX(tx_bps) AS max_tx_bps
+		FROM network_metrics
+		WHERE recorded_at >= ?
+		GROUP BY DATE(recorded_at + INTERVAL 7 HOUR), device_id
+		ON DUPLICATE KEY UPDATE
+		    sample_count = VALUES(sample_count),
+		    reachable_count = VALUES(reachable_count),
+		    avg_latency_ms = VALUES(avg_latency_ms),
+		    max_latency_ms = VALUES(max_latency_ms),
+		    avg_packet_loss = VALUES(avg_packet_loss),
+		    avg_rx_bps = VALUES(avg_rx_bps),
+		    max_rx_bps = VALUES(max_rx_bps),
+		    avg_tx_bps = VALUES(avg_tx_bps),
+		    max_tx_bps = VALUES(max_tx_bps)`,
+		startUTC,
+	); err != nil {
+		return fmt.Errorf("refresh daily device rollups: %w", err)
+	}
+
+	if _, err := s.db.ExecContext(ctx,
+		`INSERT INTO daily_ping_rollups (
+			day_date, device_id, target_key, target_name, target_host,
+			check_count, reachable_count, avg_latency_ms, max_latency_ms, avg_packet_loss
+		)
+		SELECT DATE(recorded_at + INTERVAL 7 HOUR) AS day_date,
+		       device_id,
+		       target_key,
+		       MAX(target_name) AS target_name,
+		       MAX(target_host) AS target_host,
+		       COUNT(*) AS check_count,
+		       SUM(CASE WHEN reachable THEN 1 ELSE 0 END) AS reachable_count,
+		       AVG(avg_latency_ms) AS avg_latency_ms,
+		       MAX(max_latency_ms) AS max_latency_ms,
+		       AVG(packet_loss) AS avg_packet_loss
+		FROM ping_checks
+		WHERE recorded_at >= ?
+		GROUP BY DATE(recorded_at + INTERVAL 7 HOUR), device_id, target_key
+		ON DUPLICATE KEY UPDATE
+		    target_name = VALUES(target_name),
+		    target_host = VALUES(target_host),
+		    check_count = VALUES(check_count),
+		    reachable_count = VALUES(reachable_count),
+		    avg_latency_ms = VALUES(avg_latency_ms),
+		    max_latency_ms = VALUES(max_latency_ms),
+		    avg_packet_loss = VALUES(avg_packet_loss)`,
+		startUTC,
+	); err != nil {
+		return fmt.Errorf("refresh daily ping rollups: %w", err)
+	}
+
+	if _, err := s.db.ExecContext(ctx,
+		`INSERT INTO daily_subscriber_rollups (
+			day_date, device_id, sample_count,
+			avg_pppoe, max_pppoe, avg_hotspot, max_hotspot, avg_total, max_total
+		)
+		SELECT DATE(recorded_at + INTERVAL 7 HOUR) AS day_date,
+		       device_id,
+		       COUNT(*) AS sample_count,
+		       AVG(pppoe_count) AS avg_pppoe,
+		       MAX(pppoe_count) AS max_pppoe,
+		       AVG(hotspot_count) AS avg_hotspot,
+		       MAX(hotspot_count) AS max_hotspot,
+		       AVG(total_count) AS avg_total,
+		       MAX(total_count) AS max_total
+		FROM subscriber_counts
+		WHERE recorded_at >= ?
+		GROUP BY DATE(recorded_at + INTERVAL 7 HOUR), device_id
+		ON DUPLICATE KEY UPDATE
+		    sample_count = VALUES(sample_count),
+		    avg_pppoe = VALUES(avg_pppoe),
+		    max_pppoe = VALUES(max_pppoe),
+		    avg_hotspot = VALUES(avg_hotspot),
+		    max_hotspot = VALUES(max_hotspot),
+		    avg_total = VALUES(avg_total),
+		    max_total = VALUES(max_total)`,
+		startUTC,
+	); err != nil {
+		return fmt.Errorf("refresh daily subscriber rollups: %w", err)
+	}
+
+	return nil
+}
+
+func (s *MySQLStore) PruneRollupsBefore(ctx context.Context, cutoffDate time.Time) error {
+	cutoff := cutoffDate.In(jakarta).Format("2006-01-02")
+	for _, table := range []string{"daily_device_rollups", "daily_ping_rollups", "daily_subscriber_rollups"} {
+		if _, err := s.db.ExecContext(ctx, `DELETE FROM `+table+` WHERE day_date < ?`, cutoff); err != nil {
+			return fmt.Errorf("prune %s: %w", table, err)
+		}
+	}
+	return nil
+}
+
+func (s *MySQLStore) Generate(ctx context.Context, filter Filter) (Report, error) {
+	now := s.nowFn().UTC()
+	period, err := ResolvePeriod(filter, now)
+	if err != nil {
+		return Report{}, err
+	}
+
+	// Keep today's rollup fresh when the requested period includes today.
+	todayStr := now.In(jakarta).Format("2006-01-02")
+	if period.FromDate <= todayStr && period.ToDate >= todayStr {
+		_ = s.RefreshRollups(ctx, 1)
+	}
+
+	deviceName := ""
+	if filter.DeviceID > 0 {
+		_ = s.db.QueryRowContext(ctx, `SELECT name FROM rtrwnet_devices WHERE id = ?`, filter.DeviceID).Scan(&deviceName)
+	}
+
+	seriesMap := make(map[string]*bucketAcc)
+	ensureBucket := func(dayStr string) *bucketAcc {
+		key := dayStr
+		if period.GroupBy == "month" && len(dayStr) >= 7 {
+			key = dayStr[:7]
+		}
+		acc := seriesMap[key]
+		if acc == nil {
+			acc = &bucketAcc{key: key}
+			seriesMap[key] = acc
+		}
+		return acc
+	}
+
+	internet, traffic, err := s.loadDeviceAndPingMetrics(ctx, period, filter.DeviceID, ensureBucket)
+	if err != nil {
+		return Report{}, err
+	}
+
+	sub, err := s.loadSubscriberAndONUMetrics(ctx, period, filter.DeviceID, ensureBucket)
+	if err != nil {
+		return Report{}, err
+	}
+
+	stab, err := s.loadStabilityMetrics(ctx, period, filter.DeviceID, ensureBucket)
+	if err != nil {
+		return Report{}, err
+	}
+
+	tasks, err := s.loadTaskSummary(ctx, period, filter.DeviceID, now)
+	if err != nil {
+		return Report{}, err
+	}
+
+	series := finalizeSeries(seriesMap, period.GroupBy)
+	health := ComputeHealthScore(internet, sub, stab, period.DaysCount)
+
+	return Report{
+		Period:      period,
+		DeviceID:    filter.DeviceID,
+		DeviceName:  deviceName,
+		Health:      health,
+		Internet:    internet,
+		Subscribers: sub,
+		Stability:   stab,
+		Traffic:     traffic,
+		Tasks:       tasks,
+		Series:      series,
+		GeneratedAt: now,
+	}, nil
+}
+
+type bucketAcc struct {
+	key            string
+	samples        int
+	reachable      int
+	pingChecks     int
+	pingLatSum     float64
+	pingLossSum    float64
+	devLatSum      float64
+	devLatSamples  int
+	subDays        int
+	avgPPPoESum    float64
+	maxPPPoE       int
+	avgHotspotSum  float64
+	maxHotspot     int
+	rxSum          float64
+	rxDays         int
+	txSum          float64
+	txDays         int
+	incidents      int
+}
+
+func (s *MySQLStore) loadDeviceAndPingMetrics(
+	ctx context.Context,
+	period ResolvedPeriod,
+	deviceID int64,
+	ensureBucket func(string) *bucketAcc,
+) (InternetQuality, TrafficSummary, error) {
+	devQuery := `
+		SELECT DATE_FORMAT(day_date, '%Y-%m-%d'),
+		       SUM(sample_count), SUM(reachable_count),
+		       SUM(COALESCE(avg_latency_ms, 0) * sample_count),
+		       SUM(CASE WHEN avg_latency_ms IS NOT NULL THEN sample_count ELSE 0 END),
+		       MAX(max_latency_ms),
+		       SUM(COALESCE(avg_rx_bps, 0)), MAX(COALESCE(max_rx_bps, 0)),
+		       SUM(COALESCE(avg_tx_bps, 0)), MAX(COALESCE(max_tx_bps, 0))
+		FROM daily_device_rollups
+		WHERE day_date >= ? AND day_date <= ?`
+	devArgs := []any{period.FromDate, period.ToDate}
+	if deviceID > 0 {
+		devQuery += ` AND device_id = ?`
+		devArgs = append(devArgs, deviceID)
+	}
+	devQuery += ` GROUP BY day_date ORDER BY day_date ASC`
+
+	rows, err := s.db.QueryContext(ctx, devQuery, devArgs...)
+	if err != nil {
+		return InternetQuality{}, TrafficSummary{}, fmt.Errorf("query daily device rollups: %w", err)
+	}
+	defer rows.Close()
+
+	var (
+		totalSamples   int
+		totalReachable int
+		devLatWeighted float64
+		devLatWeight   int
+		devMaxLat      float64
+		hasDevMaxLat   bool
+		rxSum          float64
+		txSum          float64
+		trafficDays    int
+		traffic        TrafficSummary
+	)
+
+	for rows.Next() {
+		var (
+			day       string
+			samples   int
+			reachable int
+			latSum    float64
+			latCnt    int
+			maxLat    sql.NullFloat64
+			dayRxAvg  float64
+			dayRxMax  uint64
+			dayTxAvg  float64
+			dayTxMax  uint64
+		)
+		if err := rows.Scan(&day, &samples, &reachable, &latSum, &latCnt, &maxLat, &dayRxAvg, &dayRxMax, &dayTxAvg, &dayTxMax); err != nil {
+			return InternetQuality{}, TrafficSummary{}, fmt.Errorf("scan daily device rollup: %w", err)
+		}
+		acc := ensureBucket(day)
+		acc.samples += samples
+		acc.reachable += reachable
+		acc.devLatSum += latSum
+		acc.devLatSamples += latCnt
+		if dayRxAvg > 0 || dayTxAvg > 0 {
+			acc.rxSum += dayRxAvg
+			acc.rxDays++
+			acc.txSum += dayTxAvg
+			acc.txDays++
+			rxSum += dayRxAvg
+			txSum += dayTxAvg
+			trafficDays++
+		}
+		if dayRxMax > traffic.MaxRxBps {
+			traffic.MaxRxBps = dayRxMax
+		}
+		if dayTxMax > traffic.MaxTxBps {
+			traffic.MaxTxBps = dayTxMax
+		}
+		totalSamples += samples
+		totalReachable += reachable
+		devLatWeighted += latSum
+		devLatWeight += latCnt
+		if maxLat.Valid && (!hasDevMaxLat || maxLat.Float64 > devMaxLat) {
+			devMaxLat = maxLat.Float64
+			hasDevMaxLat = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return InternetQuality{}, TrafficSummary{}, fmt.Errorf("iterate daily device rollups: %w", err)
+	}
+	if trafficDays > 0 {
+		traffic.AvgRxBps = uint64(rxSum / float64(trafficDays))
+		traffic.AvgTxBps = uint64(txSum / float64(trafficDays))
+	}
+
+	// Ping quality by day & target
+	pingQuery := `
+		SELECT DATE_FORMAT(day_date, '%Y-%m-%d'),
+		       target_key, MAX(target_name), MAX(target_host),
+		       SUM(check_count), SUM(reachable_count),
+		       SUM(COALESCE(avg_latency_ms, 0) * check_count),
+		       SUM(CASE WHEN avg_latency_ms IS NOT NULL THEN check_count ELSE 0 END),
+		       MAX(max_latency_ms),
+		       SUM(COALESCE(avg_packet_loss, 0) * check_count)
+		FROM daily_ping_rollups
+		WHERE day_date >= ? AND day_date <= ?`
+	pingArgs := []any{period.FromDate, period.ToDate}
+	if deviceID > 0 {
+		pingQuery += ` AND device_id = ?`
+		pingArgs = append(pingArgs, deviceID)
+	}
+	pingQuery += ` GROUP BY day_date, target_key ORDER BY day_date ASC, target_key ASC`
+
+	pRows, err := s.db.QueryContext(ctx, pingQuery, pingArgs...)
+	if err != nil {
+		return InternetQuality{}, TrafficSummary{}, fmt.Errorf("query daily ping rollups: %w", err)
+	}
+	defer pRows.Close()
+
+	type targetAcc struct {
+		key       string
+		name      string
+		host      string
+		checks    int
+		reachable int
+		latSum    float64
+		latWeight int
+		maxLat    float64
+		hasMaxLat bool
+		lossSum   float64
+	}
+	byTarget := make(map[string]*targetAcc)
+
+	var (
+		totalPingChecks int
+		pingLatSum      float64
+		pingLatWeight   int
+		pingMaxLat      float64
+		hasPingMaxLat   bool
+		pingLossSum     float64
+	)
+
+	for pRows.Next() {
+		var (
+			day       string
+			tKey      string
+			tName     string
+			tHost     string
+			checks    int
+			reachable int
+			latSum    float64
+			latCnt    int
+			maxLat    sql.NullFloat64
+			lossSum   float64
+		)
+		if err := pRows.Scan(&day, &tKey, &tName, &tHost, &checks, &reachable, &latSum, &latCnt, &maxLat, &lossSum); err != nil {
+			return InternetQuality{}, TrafficSummary{}, fmt.Errorf("scan daily ping rollup: %w", err)
+		}
+		acc := ensureBucket(day)
+		acc.pingChecks += checks
+		acc.pingLatSum += latSum
+		acc.pingLossSum += lossSum
+
+		tAcc := byTarget[tKey]
+		if tAcc == nil {
+			tAcc = &targetAcc{key: tKey, name: tName, host: tHost}
+			byTarget[tKey] = tAcc
+		}
+		tAcc.checks += checks
+		tAcc.reachable += reachable
+		tAcc.latSum += latSum
+		tAcc.latWeight += latCnt
+		tAcc.lossSum += lossSum
+		if maxLat.Valid && (!tAcc.hasMaxLat || maxLat.Float64 > tAcc.maxLat) {
+			tAcc.maxLat = maxLat.Float64
+			tAcc.hasMaxLat = true
+		}
+
+		totalPingChecks += checks
+		pingLatSum += latSum
+		pingLatWeight += latCnt
+		pingLossSum += lossSum
+		if maxLat.Valid && (!hasPingMaxLat || maxLat.Float64 > pingMaxLat) {
+			pingMaxLat = maxLat.Float64
+			hasPingMaxLat = true
+		}
+	}
+	if err := pRows.Err(); err != nil {
+		return InternetQuality{}, TrafficSummary{}, fmt.Errorf("iterate daily ping rollups: %w", err)
+	}
+
+	targets := make([]PingTargetReport, 0, len(byTarget))
+	for _, t := range byTarget {
+		uptime := 0.0
+		if t.checks > 0 {
+			uptime = round2(float64(t.reachable) * 100.0 / float64(t.checks))
+		}
+		var avgLat, maxLat, avgLoss *float64
+		if t.latWeight > 0 {
+			v := round2(t.latSum / float64(t.latWeight))
+			avgLat = &v
+		}
+		if t.hasMaxLat {
+			v := round2(t.maxLat)
+			maxLat = &v
+		}
+		if t.checks > 0 {
+			v := round2(t.lossSum / float64(t.checks))
+			avgLoss = &v
+		}
+		targets = append(targets, PingTargetReport{
+			TargetKey:     t.key,
+			TargetName:    t.name,
+			TargetHost:    t.host,
+			CheckCount:    t.checks,
+			UptimePct:     uptime,
+			AvgLatencyMs:  avgLat,
+			MaxLatencyMs:  maxLat,
+			AvgPacketLoss: avgLoss,
+		})
+	}
+	sort.Slice(targets, func(i, j int) bool { return targets[i].TargetName < targets[j].TargetName })
+
+	internet := InternetQuality{
+		TotalSamples:    totalSamples,
+		TotalPingChecks: totalPingChecks,
+		PingTargets:     targets,
+	}
+	if totalSamples > 0 {
+		v := round2(float64(totalReachable) * 100.0 / float64(totalSamples))
+		internet.DeviceUptimePct = &v
+	}
+	if pingLatWeight > 0 {
+		v := round2(pingLatSum / float64(pingLatWeight))
+		internet.AvgLatencyMs = &v
+	} else if devLatWeight > 0 {
+		v := round2(devLatWeighted / float64(devLatWeight))
+		internet.AvgLatencyMs = &v
+	}
+	if hasPingMaxLat {
+		v := round2(pingMaxLat)
+		internet.MaxLatencyMs = &v
+	} else if hasDevMaxLat {
+		v := round2(devMaxLat)
+		internet.MaxLatencyMs = &v
+	}
+	if totalPingChecks > 0 {
+		v := round2(pingLossSum / float64(totalPingChecks))
+		internet.AvgPacketLoss = &v
+	}
+
+	return internet, traffic, nil
+}
+
+func (s *MySQLStore) loadSubscriberAndONUMetrics(
+	ctx context.Context,
+	period ResolvedPeriod,
+	deviceID int64,
+	ensureBucket func(string) *bucketAcc,
+) (SubscriberQuality, error) {
+	query := `
+		SELECT DATE_FORMAT(day_date, '%Y-%m-%d'),
+		       SUM(avg_pppoe), SUM(max_pppoe),
+		       SUM(avg_hotspot), SUM(max_hotspot),
+		       SUM(avg_total), SUM(max_total)
+		FROM daily_subscriber_rollups
+		WHERE day_date >= ? AND day_date <= ?`
+	args := []any{period.FromDate, period.ToDate}
+	if deviceID > 0 {
+		query += ` AND device_id = ?`
+		args = append(args, deviceID)
+	}
+	query += ` GROUP BY day_date ORDER BY day_date ASC`
+
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return SubscriberQuality{}, fmt.Errorf("query daily subscriber rollups: %w", err)
+	}
+	defer rows.Close()
+
+	var (
+		sub        SubscriberQuality
+		days       int
+		sumPPPoE   float64
+		sumHotspot float64
+		sumTotal   float64
+	)
+	for rows.Next() {
+		var (
+			day        string
+			avgP, avgH float64
+			avgT       float64
+			maxP, maxH int
+			maxT       int
+		)
+		if err := rows.Scan(&day, &avgP, &maxP, &avgH, &maxH, &avgT, &maxT); err != nil {
+			return SubscriberQuality{}, fmt.Errorf("scan daily subscriber rollup: %w", err)
+		}
+		acc := ensureBucket(day)
+		acc.subDays++
+		acc.avgPPPoESum += avgP
+		if maxP > acc.maxPPPoE {
+			acc.maxPPPoE = maxP
+		}
+		acc.avgHotspotSum += avgH
+		if maxH > acc.maxHotspot {
+			acc.maxHotspot = maxH
+		}
+
+		days++
+		sumPPPoE += avgP
+		sumHotspot += avgH
+		sumTotal += avgT
+		if maxP > sub.MaxPPPoE {
+			sub.MaxPPPoE = maxP
+		}
+		if maxH > sub.MaxHotspot {
+			sub.MaxHotspot = maxH
+		}
+		if maxT > sub.MaxTotal {
+			sub.MaxTotal = maxT
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return SubscriberQuality{}, fmt.Errorf("iterate daily subscriber rollups: %w", err)
+	}
+	if days > 0 {
+		sub.AvgPPPoE = round1(sumPPPoE / float64(days))
+		sub.AvgHotspot = round1(sumHotspot / float64(days))
+		sub.AvgTotal = round1(sumTotal / float64(days))
+	}
+
+	// Current OLT ONU snapshot
+	onuQuery := `
+		SELECT COUNT(*),
+		       COALESCE(SUM(CASE WHEN status = 'online' THEN 1 ELSE 0 END), 0),
+		       COALESCE(SUM(CASE WHEN status = 'offline' THEN 1 ELSE 0 END), 0),
+		       COALESCE(SUM(CASE WHEN rx_power_dbm IS NOT NULL AND rx_power_dbm < -27 THEN 1 ELSE 0 END), 0)
+		FROM olt_onus`
+	var onuArgs []any
+	if deviceID > 0 {
+		onuQuery += ` WHERE device_id = ?`
+		onuArgs = append(onuArgs, deviceID)
+	}
+	if err := s.db.QueryRowContext(ctx, onuQuery, onuArgs...).Scan(
+		&sub.ONUTotal, &sub.ONUOnline, &sub.ONUOffline, &sub.ONUWeakSignal,
+	); err != nil {
+		return SubscriberQuality{}, fmt.Errorf("query onu report summary: %w", err)
+	}
+	if sub.ONUTotal > 0 {
+		sub.ONUOnlinePct = round1(float64(sub.ONUOnline) * 100.0 / float64(sub.ONUTotal))
+	}
+
+	return sub, nil
+}
+
+func (s *MySQLStore) loadStabilityMetrics(
+	ctx context.Context,
+	period ResolvedPeriod,
+	deviceID int64,
+	ensureBucket func(string) *bucketAcc,
+) (StabilitySummary, error) {
+	query := `
+		SELECT a.device_id, d.name, a.subject_type, a.subject_key, a.subject_name, a.status, a.created_at
+		FROM alerts_log a
+		INNER JOIN rtrwnet_devices d ON d.id = a.device_id
+		WHERE a.subject_type IN ('onu', 'interface')
+		  AND a.status IN ('online', 'offline')
+		  AND a.created_at >= ? AND a.created_at < ?`
+	args := []any{period.StartUTC, period.EndUTC}
+	if deviceID > 0 {
+		query += ` AND a.device_id = ?`
+		args = append(args, deviceID)
+	}
+	query += ` ORDER BY a.created_at ASC`
+
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return StabilitySummary{}, fmt.Errorf("query alerts for stability report: %w", err)
+	}
+	defer rows.Close()
+
+	type subAcc struct {
+		item UnstableSubject
+	}
+	bySubject := make(map[string]*subAcc)
+	var stab StabilitySummary
+
+	for rows.Next() {
+		var (
+			devID   int64
+			devName string
+			sType   string
+			sKey    string
+			sName   string
+			status  string
+			at      time.Time
+		)
+		if err := rows.Scan(&devID, &devName, &sType, &sKey, &sName, &status, &at); err != nil {
+			return StabilitySummary{}, fmt.Errorf("scan stability alert: %w", err)
+		}
+		at = at.UTC()
+		stab.TotalIncidents++
+		dayStr := at.In(jakarta).Format("2006-01-02")
+		if status == "offline" {
+			stab.OfflineEvents++
+			ensureBucket(dayStr).incidents++
+		} else {
+			stab.OnlineEvents++
+		}
+
+		cat := sType
+		if sType == "interface" && isPPPoE(sKey, sName) {
+			cat = "pppoe"
+		}
+		mapKey := fmt.Sprintf("%d:%s:%s", devID, cat, sKey)
+		entry := bySubject[mapKey]
+		if entry == nil {
+			entry = &subAcc{
+				item: UnstableSubject{
+					DeviceID:    devID,
+					DeviceName:  devName,
+					Category:    cat,
+					SubjectKey:  sKey,
+					SubjectName: sName,
+				},
+			}
+			bySubject[mapKey] = entry
+		}
+		entry.item.Transitions++
+		if status == "offline" {
+			entry.item.OfflineCount++
+		} else {
+			entry.item.OnlineCount++
+		}
+		if at.After(entry.item.LastEventAt) {
+			entry.item.LastEventAt = at
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return StabilitySummary{}, fmt.Errorf("iterate stability alerts: %w", err)
+	}
+
+	candidates := make([]UnstableSubject, 0)
+	for _, entry := range bySubject {
+		it := entry.item
+		if it.Transitions < 2 {
+			continue
+		}
+		switch {
+		case it.Transitions >= 6:
+			it.Severity = "flapping"
+			stab.FlappingSubjects++
+		case it.Transitions >= 3:
+			it.Severity = "intermittent"
+			stab.IntermittentSubjects++
+		default:
+			it.Severity = "unstable"
+		}
+		candidates = append(candidates, it)
+	}
+	stab.TopUnstable = sortTopUnstable(candidates, 10)
+	return stab, nil
+}
+
+func (s *MySQLStore) loadTaskSummary(ctx context.Context, period ResolvedPeriod, deviceID int64, now time.Time) (TaskSummary, error) {
+	var out TaskSummary
+	whereDev := ""
+	args := []any{period.StartUTC, period.EndUTC, period.StartUTC, period.EndUTC, now}
+	if deviceID > 0 {
+		whereDev = ` WHERE device_id = ?`
+		args = append(args, deviceID)
+	}
+	err := s.db.QueryRowContext(ctx,
+		`SELECT COALESCE(SUM(CASE WHEN created_at >= ? AND created_at < ? THEN 1 ELSE 0 END), 0),
+		        COALESCE(SUM(CASE WHEN status = 'done' AND completed_at >= ? AND completed_at < ? THEN 1 ELSE 0 END), 0),
+		        COALESCE(SUM(CASE WHEN status <> 'done' THEN 1 ELSE 0 END), 0),
+		        COALESCE(SUM(CASE WHEN status <> 'done' AND due_at IS NOT NULL AND due_at < ? THEN 1 ELSE 0 END), 0)
+		 FROM noc_tasks`+whereDev,
+		args...,
+	).Scan(&out.CreatedInPeriod, &out.CompletedInPeriod, &out.ActiveNow, &out.OverdueNow)
+	if err != nil {
+		return TaskSummary{}, fmt.Errorf("query task report summary: %w", err)
+	}
+	return out, nil
+}
+
+func finalizeSeries(seriesMap map[string]*bucketAcc, groupBy string) []TrendBucket {
+	keys := make([]string, 0, len(seriesMap))
+	for k := range seriesMap {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+
+	out := make([]TrendBucket, 0, len(keys))
+	for _, k := range keys {
+		acc := seriesMap[k]
+		item := TrendBucket{
+			Bucket:     k,
+			Label:      bucketLabel(k, groupBy),
+			MaxPPPoE:   acc.maxPPPoE,
+			MaxHotspot: acc.maxHotspot,
+			Incidents:  acc.incidents,
+		}
+		if acc.samples > 0 {
+			v := round2(float64(acc.reachable) * 100.0 / float64(acc.samples))
+			item.UptimePct = &v
+		}
+		if acc.pingChecks > 0 {
+			lat := round2(acc.pingLatSum / float64(acc.pingChecks))
+			loss := round2(acc.pingLossSum / float64(acc.pingChecks))
+			item.AvgLatencyMs = &lat
+			item.AvgPacketLoss = &loss
+		} else if acc.devLatSamples > 0 {
+			lat := round2(acc.devLatSum / float64(acc.devLatSamples))
+			item.AvgLatencyMs = &lat
+		}
+		if acc.subDays > 0 {
+			item.AvgPPPoE = round1(acc.avgPPPoESum / float64(acc.subDays))
+			item.AvgHotspot = round1(acc.avgHotspotSum / float64(acc.subDays))
+		}
+		if acc.rxDays > 0 {
+			item.AvgRxBps = uint64(acc.rxSum / float64(acc.rxDays))
+		}
+		if acc.txDays > 0 {
+			item.AvgTxBps = uint64(acc.txSum / float64(acc.txDays))
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
+func isPPPoE(key, name string) bool {
+	lk := strings.ToLower(strings.TrimSpace(key))
+	ln := strings.ToLower(strings.TrimSpace(name))
+	return strings.HasPrefix(lk, "<pppoe-") || strings.HasPrefix(lk, "pppoe-") ||
+		strings.HasPrefix(ln, "<pppoe-") || strings.HasPrefix(ln, "pppoe-")
+}
+
+func round1(v float64) float64 {
+	return math.Round(v*10) / 10
+}
+
+func round2(v float64) float64 {
+	return math.Round(v*100) / 100
+}

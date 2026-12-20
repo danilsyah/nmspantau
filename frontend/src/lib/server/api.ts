@@ -41,7 +41,14 @@ import type {
 	UserInput,
 	WhatsAppSettings,
 	WhatsAppSettingsInput,
-	LoginResult
+	LoginResult,
+	NOCReport,
+	NocTask,
+	NocTaskAssignee,
+	NocTaskInput,
+	NocTaskStatus,
+	NocTaskSummary,
+	ReportMode
 } from '#lib/types';
 
 const baseUrl = () => API_BASE_URL.replace(/\/+$/, '');
@@ -561,4 +568,97 @@ export async function updateRole(id: number, input: RoleInput): Promise<Role> {
 export async function deleteRole(id: number): Promise<void> {
 	await request<void>(`/api/v1/roles/${id}`, { method: 'DELETE' });
 	clearSessionCache();
+}
+
+export interface NOCReportQuery {
+	mode?: ReportMode;
+	from?: string;
+	to?: string;
+	year?: number;
+	month?: number;
+	deviceId?: number;
+}
+
+function buildReportSearchParams(query: NOCReportQuery): string {
+	const params = new URLSearchParams();
+	if (query.mode) params.set('mode', query.mode);
+	if (query.from) params.set('from', query.from);
+	if (query.to) params.set('to', query.to);
+	if (query.year) params.set('year', String(query.year));
+	if (query.month) params.set('month', String(query.month));
+	if (query.deviceId && query.deviceId > 0) params.set('deviceId', String(query.deviceId));
+	const str = params.toString();
+	return str ? `?${str}` : '';
+}
+
+export async function getNOCReport(query: NOCReportQuery = {}): Promise<NOCReport> {
+	const payload = await request<{ data: NOCReport }>(
+		`/api/v1/reports/noc${buildReportSearchParams(query)}`
+	);
+	return payload.data;
+}
+
+export async function fetchNOCReportCSV(query: NOCReportQuery = {}): Promise<Response> {
+	const token = activeToken();
+	const headers: Record<string, string> = { accept: 'text/csv' };
+	if (token) headers.authorization = `Bearer ${token}`;
+	return fetch(`${baseUrl()}/api/v1/reports/noc/csv${buildReportSearchParams(query)}`, {
+		headers
+	});
+}
+
+export async function sendNOCReportSummary(
+	query: NOCReportQuery = {}
+): Promise<{ sentWa: boolean; sentTelegram: boolean; waError?: string; tgError?: string }> {
+	const payload = await request<{
+		data: { sentWa: boolean; sentTelegram: boolean; waError?: string; tgError?: string };
+	}>(`/api/v1/reports/noc/send${buildReportSearchParams(query)}`, { method: 'POST' });
+	return payload.data;
+}
+
+export async function listNOCTasks(): Promise<{
+	tasks: NocTask[];
+	summary: NocTaskSummary;
+	assignees: NocTaskAssignee[];
+}> {
+	const payload = await request<{
+		data: { tasks: NocTask[]; summary: NocTaskSummary; assignees: NocTaskAssignee[] };
+	}>('/api/v1/tasks');
+	return payload.data;
+}
+
+export async function getNOCTaskSummary(): Promise<NocTaskSummary> {
+	const payload = await request<{ data: NocTaskSummary }>('/api/v1/tasks/summary');
+	return payload.data;
+}
+
+export async function createNOCTask(input: NocTaskInput): Promise<NocTask> {
+	const payload = await request<{ data: NocTask }>('/api/v1/tasks', {
+		method: 'POST',
+		body: JSON.stringify(input)
+	});
+	return payload.data;
+}
+
+export async function updateNOCTask(id: number, input: NocTaskInput): Promise<NocTask> {
+	const payload = await request<{ data: NocTask }>(`/api/v1/tasks/${id}`, {
+		method: 'PUT',
+		body: JSON.stringify(input)
+	});
+	return payload.data;
+}
+
+export async function moveNOCTask(
+	id: number,
+	input: { status: NocTaskStatus; position?: number; resolutionNote?: string }
+): Promise<NocTask> {
+	const payload = await request<{ data: NocTask }>(`/api/v1/tasks/${id}/move`, {
+		method: 'PATCH',
+		body: JSON.stringify(input)
+	});
+	return payload.data;
+}
+
+export async function deleteNOCTask(id: number): Promise<void> {
+	await request<void>(`/api/v1/tasks/${id}`, { method: 'DELETE' });
 }

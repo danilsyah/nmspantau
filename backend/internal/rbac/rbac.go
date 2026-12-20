@@ -23,6 +23,9 @@ const (
 	PermissionOnusView      = "onus.view"
 	PermissionOnusManage      = "onus.manage"
 	PermissionSubscribersView = "subscribers.view"
+	PermissionReportsView     = "reports.view"
+	PermissionTasksView       = "tasks.view"
+	PermissionTasksManage     = "tasks.manage"
 	PermissionAlertsView      = "alerts.view"
 	PermissionAnomaliesView = "anomalies.view"
 	PermissionSettingsView  = "settings.view"
@@ -65,6 +68,9 @@ var Permissions = []Permission{
 	{Code: PermissionOnusView, Name: "Lihat ONU OLT", Group: "Monitoring", Description: "Melihat daftar ONU pada perangkat OLT."},
 	{Code: PermissionOnusManage, Name: "Kelola ONU OLT", Group: "Monitoring", Description: "Menyinkronkan ONU dan mengubah alias ONU."},
 	{Code: PermissionSubscribersView, Name: "Lihat Pelanggan Aktif", Group: "Monitoring", Description: "Melihat daftar pelanggan PPPoE & Hotspot aktif, durasi uptime, dan grafik tren."},
+	{Code: PermissionReportsView, Name: "Lihat Laporan NOC", Group: "Monitoring", Description: "Melihat, mengekspor CSV/PDF, dan mengirim ringkasan laporan kualitas jaringan NOC."},
+	{Code: PermissionTasksView, Name: "Lihat Tugas NOC", Group: "Monitoring", Description: "Melihat board Kanban dan daftar tugas operasional NOC."},
+	{Code: PermissionTasksManage, Name: "Kelola Tugas NOC", Group: "Monitoring", Description: "Membuat, mengubah, memindahkan status, dan menghapus tugas NOC."},
 	{Code: PermissionAlertsView, Name: "Lihat Notifikasi", Group: "Monitoring", Description: "Melihat riwayat notifikasi ONU, interface, dan anomali."},
 	{Code: PermissionAnomaliesView, Name: "Lihat Anomali", Group: "Monitoring", Description: "Melihat laporan anomali flapping dan intermitten."},
 	{Code: PermissionSettingsView, Name: "Lihat Pengaturan", Group: "Pengaturan", Description: "Melihat pengaturan umum, brand, dan kanal notifikasi."},

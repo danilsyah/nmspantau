@@ -167,26 +167,51 @@
 	]}
 />
 
-{#if data.subscriberSummary}
-	<a class="subscriber-summary-bar" href={resolve('/subscribers')}>
-		<div class="subscriber-summary-main">
-			<span class="subscriber-summary-eyebrow">Pelanggan Aktif</span>
-			<div class="subscriber-summary-counts">
-				<strong>{data.subscriberSummary.pppoe}</strong> PPPoE aktif
-				<span aria-hidden="true">·</span>
-				<strong>{data.subscriberSummary.hotspot}</strong> Hotspot aktif
-			</div>
-		</div>
-		<div class="subscriber-summary-meta">
-			<span class="chip">Total {data.subscriberSummary.total} sesi</span>
-			{#if data.subscriberSummary.unreachableRouters > 0}
-				<span class="status offline">
-					{data.subscriberSummary.unreachableRouters} router tidak terjangkau
-				</span>
-			{/if}
-			<span class="subscriber-summary-link">Lihat detail →</span>
-		</div>
-	</a>
+{#if data.subscriberSummary || data.taskSummary}
+	<div class="dashboard-quick-bars">
+		{#if data.subscriberSummary}
+			<a class="subscriber-summary-bar" href={resolve('/subscribers')}>
+				<div class="subscriber-summary-main">
+					<span class="subscriber-summary-eyebrow">Pelanggan Aktif</span>
+					<div class="subscriber-summary-counts">
+						<strong>{data.subscriberSummary.pppoe}</strong> PPPoE aktif
+						<span aria-hidden="true">·</span>
+						<strong>{data.subscriberSummary.hotspot}</strong> Hotspot aktif
+					</div>
+				</div>
+				<div class="subscriber-summary-meta">
+					<span class="chip">Total {data.subscriberSummary.total} sesi</span>
+					{#if data.subscriberSummary.unreachableRouters > 0}
+						<span class="status offline">
+							{data.subscriberSummary.unreachableRouters} router tidak terjangkau
+						</span>
+					{/if}
+					<span class="subscriber-summary-link">Lihat detail →</span>
+				</div>
+			</a>
+		{/if}
+
+		{#if data.taskSummary}
+			<a class="subscriber-summary-bar" href={resolve('/tasks')}>
+				<div class="subscriber-summary-main">
+					<span class="subscriber-summary-eyebrow">Tugas NOC</span>
+					<div class="subscriber-summary-counts">
+						<strong>{data.taskSummary.active}</strong> tugas aktif
+						<span aria-hidden="true">·</span>
+						<strong>{data.taskSummary.done}</strong> selesai
+					</div>
+				</div>
+				<div class="subscriber-summary-meta">
+					{#if data.taskSummary.overdue > 0}
+						<span class="status offline">{data.taskSummary.overdue} lewat tenggat</span>
+					{:else}
+						<span class="chip">On track</span>
+					{/if}
+					<span class="subscriber-summary-link">Buka board →</span>
+				</div>
+			</a>
+		{/if}
+	</div>
 {/if}
 
 <section class="card traffic-card">

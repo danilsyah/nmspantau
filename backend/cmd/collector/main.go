@@ -17,6 +17,7 @@ import (
 	"nmsjaringanku/backend/internal/database"
 	"nmsjaringanku/backend/internal/device"
 	"nmsjaringanku/backend/internal/metrics"
+	"nmsjaringanku/backend/internal/nocreport"
 	"nmsjaringanku/backend/internal/oltonu"
 	"nmsjaringanku/backend/internal/ping"
 	"nmsjaringanku/backend/internal/subscribers"
@@ -159,7 +160,36 @@ func run(logger *slog.Logger) error {
 	)
 	go subscriberDropWorker.Run(ctx)
 
+	reportStore := nocreport.NewMySQLStore(db)
+	go runRollupLoop(ctx, reportStore, logger)
+
 	worker.Run(ctx)
 
 	return nil
+}
+
+func runRollupLoop(ctx context.Context, store nocreport.Store, logger *slog.Logger) {
+	logger.Info("daily rollup worker started", "interval", "15m0s", "retention_days", nocreport.DefaultRollupRetentionDays)
+	refresh := func() {
+		if err := store.RefreshRollups(ctx, 2); err != nil {
+			logger.Error("failed to refresh daily rollups", "error", err)
+		}
+		cutoff := time.Now().UTC().AddDate(0, 0, -nocreport.DefaultRollupRetentionDays)
+		if err := store.PruneRollupsBefore(ctx, cutoff); err != nil {
+			logger.Error("failed to prune expired daily rollups", "error", err)
+		}
+	}
+	refresh()
+
+	ticker := time.NewTicker(15 * time.Minute)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			logger.Info("daily rollup worker stopped")
+			return
+		case <-ticker.C:
+			refresh()
+		}
+	}
 }

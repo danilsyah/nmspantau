@@ -1,0 +1,528 @@
+// Package nocreport aggregates daily telemetry rollups, incident logs, ONU
+// optical health, and NOC task completion into executive and operational NOC
+// reports across custom date ranges, monthly, and yearly periods.
+package nocreport
+
+import (
+	"bytes"
+	"encoding/csv"
+	"fmt"
+	"math"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+var jakarta = time.FixedZone("WIB", 7*60*60)
+
+var monthNames = [...]string{
+	"Januari", "Februari", "Maret", "April", "Mei", "Juni",
+	"Juli", "Agustus", "September", "Oktober", "November", "Desember",
+}
+
+var shortMonths = [...]string{
+	"Jan", "Feb", "Mar", "Apr", "Mei", "Jun",
+	"Jul", "Agu", "Sep", "Okt", "Nov", "Des",
+}
+
+type Mode string
+
+const (
+	ModeRange   Mode = "range"
+	ModeMonthly Mode = "monthly"
+	ModeYearly  Mode = "yearly"
+)
+
+func (m Mode) Valid() bool {
+	switch m {
+	case ModeRange, ModeMonthly, ModeYearly:
+		return true
+	default:
+		return false
+	}
+}
+
+type Filter struct {
+	Mode     Mode
+	From     string // YYYY-MM-DD (WIB)
+	To       string // YYYY-MM-DD (WIB)
+	Year     int
+	Month    int // 1..12
+	DeviceID int64
+}
+
+type ResolvedPeriod struct {
+	Mode      Mode      `json:"mode"`
+	Label     string    `json:"label"`
+	FromDate  string    `json:"fromDate"`
+	ToDate    string    `json:"toDate"`
+	GroupBy   string    `json:"groupBy"` // "day" or "month"
+	StartUTC  time.Time `json:"-"`
+	EndUTC    time.Time `json:"-"` // exclusive
+	DaysCount int       `json:"daysCount"`
+}
+
+type HealthBreakdown struct {
+	Availability float64 `json:"availability"`
+	Internet     float64 `json:"internet"`
+	Stability    float64 `json:"stability"`
+	Optical      float64 `json:"optical"`
+}
+
+type HealthSummary struct {
+	Score     float64         `json:"score"`
+	Grade     string          `json:"grade"`
+	Label     string          `json:"label"`
+	Breakdown HealthBreakdown `json:"breakdown"`
+}
+
+type PingTargetReport struct {
+	TargetKey     string   `json:"targetKey"`
+	TargetName    string   `json:"targetName"`
+	TargetHost    string   `json:"targetHost"`
+	CheckCount    int      `json:"checkCount"`
+	UptimePct     float64  `json:"uptimePct"`
+	AvgLatencyMs  *float64 `json:"avgLatencyMs"`
+	MaxLatencyMs  *float64 `json:"maxLatencyMs"`
+	AvgPacketLoss *float64 `json:"avgPacketLoss"`
+}
+
+type InternetQuality struct {
+	DeviceUptimePct *float64           `json:"deviceUptimePct"`
+	AvgLatencyMs    *float64           `json:"avgLatencyMs"`
+	MaxLatencyMs    *float64           `json:"maxLatencyMs"`
+	AvgPacketLoss   *float64           `json:"avgPacketLoss"`
+	TotalSamples    int                `json:"totalSamples"`
+	TotalPingChecks int                `json:"totalPingChecks"`
+	PingTargets     []PingTargetReport `json:"pingTargets"`
+}
+
+type SubscriberQuality struct {
+	AvgPPPoE      float64 `json:"avgPppoe"`
+	MaxPPPoE      int     `json:"maxPppoe"`
+	AvgHotspot    float64 `json:"avgHotspot"`
+	MaxHotspot    int     `json:"maxHotspot"`
+	AvgTotal      float64 `json:"avgTotal"`
+	MaxTotal      int     `json:"maxTotal"`
+	ONUTotal      int     `json:"onuTotal"`
+	ONUOnline     int     `json:"onuOnline"`
+	ONUOffline    int     `json:"onuOffline"`
+	ONUWeakSignal int     `json:"onuWeakSignal"`
+	ONUOnlinePct  float64 `json:"onuOnlinePct"`
+}
+
+type UnstableSubject struct {
+	DeviceID     int64     `json:"deviceId"`
+	DeviceName   string    `json:"deviceName"`
+	Category     string    `json:"category"` // pppoe, onu, interface
+	SubjectKey   string    `json:"subjectKey"`
+	SubjectName  string    `json:"subjectName"`
+	Transitions  int       `json:"transitions"`
+	OfflineCount int       `json:"offlineCount"`
+	OnlineCount  int       `json:"onlineCount"`
+	Severity     string    `json:"severity"` // flapping, intermittent, unstable
+	LastEventAt  time.Time `json:"lastEventAt"`
+}
+
+type StabilitySummary struct {
+	TotalIncidents       int               `json:"totalIncidents"`
+	OfflineEvents        int               `json:"offlineEvents"`
+	OnlineEvents         int               `json:"onlineEvents"`
+	FlappingSubjects     int               `json:"flappingSubjects"`
+	IntermittentSubjects int               `json:"intermittentSubjects"`
+	TopUnstable          []UnstableSubject `json:"topUnstable"`
+}
+
+type TrafficSummary struct {
+	AvgRxBps uint64 `json:"avgRxBps"`
+	MaxRxBps uint64 `json:"maxRxBps"`
+	AvgTxBps uint64 `json:"avgTxBps"`
+	MaxTxBps uint64 `json:"maxTxBps"`
+}
+
+type TaskSummary struct {
+	CreatedInPeriod   int `json:"createdInPeriod"`
+	CompletedInPeriod int `json:"completedInPeriod"`
+	ActiveNow         int `json:"activeNow"`
+	OverdueNow        int `json:"overdueNow"`
+}
+
+type TrendBucket struct {
+	Bucket        string   `json:"bucket"` // YYYY-MM-DD or YYYY-MM
+	Label         string   `json:"label"`
+	UptimePct     *float64 `json:"uptimePct"`
+	AvgLatencyMs  *float64 `json:"avgLatencyMs"`
+	AvgPacketLoss *float64 `json:"avgPacketLoss"`
+	AvgPPPoE      float64  `json:"avgPppoe"`
+	MaxPPPoE      int      `json:"maxPppoe"`
+	AvgHotspot    float64  `json:"avgHotspot"`
+	MaxHotspot    int      `json:"maxHotspot"`
+	Incidents     int      `json:"incidents"`
+	AvgRxBps      uint64   `json:"avgRxBps"`
+	AvgTxBps      uint64   `json:"avgTxBps"`
+}
+
+type Report struct {
+	Period      ResolvedPeriod    `json:"period"`
+	DeviceID    int64             `json:"deviceId"`
+	DeviceName  string            `json:"deviceName"`
+	Health      HealthSummary     `json:"health"`
+	Internet    InternetQuality   `json:"internet"`
+	Subscribers SubscriberQuality `json:"subscribers"`
+	Stability   StabilitySummary  `json:"stability"`
+	Traffic     TrafficSummary    `json:"traffic"`
+	Tasks       TaskSummary       `json:"tasks"`
+	Series      []TrendBucket     `json:"series"`
+	GeneratedAt time.Time         `json:"generatedAt"`
+}
+
+// ResolvePeriod turns a user filter into concrete WIB date bounds and UTC timestamps.
+func ResolvePeriod(filter Filter, now time.Time) (ResolvedPeriod, error) {
+	nowWIB := now.In(jakarta)
+	mode := filter.Mode
+	if mode == "" {
+		mode = ModeMonthly
+	}
+	if !mode.Valid() {
+		return ResolvedPeriod{}, fmt.Errorf("mode tidak valid: %s", mode)
+	}
+
+	var startWIB, endWIB time.Time
+	var label, groupBy string
+
+	switch mode {
+	case ModeYearly:
+		year := filter.Year
+		if year == 0 {
+			year = nowWIB.Year()
+		}
+		if year < 2020 || year > 2100 {
+			return ResolvedPeriod{}, fmt.Errorf("tahun tidak valid")
+		}
+		startWIB = time.Date(year, time.January, 1, 0, 0, 0, 0, jakarta)
+		endWIB = startWIB.AddDate(1, 0, 0)
+		label = fmt.Sprintf("Tahun %d", year)
+		groupBy = "month"
+
+	case ModeMonthly:
+		year := filter.Year
+		if year == 0 {
+			year = nowWIB.Year()
+		}
+		month := filter.Month
+		if month == 0 {
+			month = int(nowWIB.Month())
+		}
+		if year < 2020 || year > 2100 || month < 1 || month > 12 {
+			return ResolvedPeriod{}, fmt.Errorf("bulan atau tahun tidak valid")
+		}
+		startWIB = time.Date(year, time.Month(month), 1, 0, 0, 0, 0, jakarta)
+		endWIB = startWIB.AddDate(0, 1, 0)
+		label = fmt.Sprintf("%s %d", monthNames[month-1], year)
+		groupBy = "day"
+
+	default: // ModeRange
+		var err error
+		if strings.TrimSpace(filter.From) == "" && strings.TrimSpace(filter.To) == "" {
+			endDay := time.Date(nowWIB.Year(), nowWIB.Month(), nowWIB.Day(), 0, 0, 0, 0, jakarta)
+			startWIB = endDay.AddDate(0, 0, -6)
+			endWIB = endDay.AddDate(0, 0, 1)
+		} else {
+			startWIB, err = time.ParseInLocation("2006-01-02", strings.TrimSpace(filter.From), jakarta)
+			if err != nil {
+				return ResolvedPeriod{}, fmt.Errorf("format tanggal mulai harus YYYY-MM-DD")
+			}
+			toWIB, err := time.ParseInLocation("2006-01-02", strings.TrimSpace(filter.To), jakarta)
+			if err != nil {
+				return ResolvedPeriod{}, fmt.Errorf("format tanggal akhir harus YYYY-MM-DD")
+			}
+			if toWIB.Before(startWIB) {
+				return ResolvedPeriod{}, fmt.Errorf("tanggal akhir tidak boleh sebelum tanggal mulai")
+			}
+			endWIB = toWIB.AddDate(0, 0, 1)
+		}
+		days := int(endWIB.Sub(startWIB).Hours() / 24)
+		if days > 366 {
+			return ResolvedPeriod{}, fmt.Errorf("rentang tanggal maksimal 366 hari")
+		}
+		lastDay := endWIB.AddDate(0, 0, -1)
+		label = fmt.Sprintf("%02d %s %d – %02d %s %d",
+			startWIB.Day(), shortMonths[startWIB.Month()-1], startWIB.Year(),
+			lastDay.Day(), shortMonths[lastDay.Month()-1], lastDay.Year(),
+		)
+		groupBy = "day"
+		if days > 62 {
+			groupBy = "month"
+		}
+	}
+
+	lastDay := endWIB.AddDate(0, 0, -1)
+	daysCount := max(1, int(math.Round(endWIB.Sub(startWIB).Hours()/24)))
+
+	return ResolvedPeriod{
+		Mode:      mode,
+		Label:     label,
+		FromDate:  startWIB.Format("2006-01-02"),
+		ToDate:    lastDay.Format("2006-01-02"),
+		GroupBy:   groupBy,
+		StartUTC:  startWIB.UTC(),
+		EndUTC:    endWIB.UTC(),
+		DaysCount: daysCount,
+	}, nil
+}
+
+// ComputeHealthScore derives a 0–100 composite network health score and A–D grade.
+func ComputeHealthScore(internet InternetQuality, sub SubscriberQuality, stab StabilitySummary, daysCount int) HealthSummary {
+	availability := 100.0
+	if internet.DeviceUptimePct != nil {
+		// 100% uptime -> 100, 99% -> 95, 95% -> 75, <= 80% -> 0
+		availability = clampScore(100.0 - (100.0-*internet.DeviceUptimePct)*5.0)
+	}
+
+	internetScore := 100.0
+	if internet.AvgPacketLoss != nil {
+		// 1% packet loss costs 12 pts
+		internetScore -= *internet.AvgPacketLoss * 12.0
+	}
+	if internet.AvgLatencyMs != nil && *internet.AvgLatencyMs > 30 {
+		// Every 10ms above 30ms costs 2.5 pts
+		internetScore -= (*internet.AvgLatencyMs - 30.0) * 0.25
+	}
+	internetScore = clampScore(internetScore)
+
+	stabilityScore := 100.0
+	if daysCount < 1 {
+		daysCount = 1
+	}
+	// Penalize flapping (5 pts), intermittent (2 pts), and high daily incident rate
+	stabilityScore -= float64(stab.FlappingSubjects) * 5.0
+	stabilityScore -= float64(stab.IntermittentSubjects) * 2.0
+	incidentsPerDay := float64(stab.OfflineEvents) / float64(daysCount)
+	if incidentsPerDay > 5 {
+		stabilityScore -= (incidentsPerDay - 5.0) * 0.8
+	}
+	stabilityScore = clampScore(stabilityScore)
+
+	opticalScore := 100.0
+	hasOptical := sub.ONUTotal > 0
+	if hasOptical {
+		weakPct := float64(sub.ONUWeakSignal) * 100.0 / float64(sub.ONUTotal)
+		offlinePct := float64(sub.ONUOffline) * 100.0 / float64(sub.ONUTotal)
+		opticalScore = clampScore(100.0 - offlinePct*1.5 - weakPct*1.0)
+	}
+
+	var score float64
+	if hasOptical {
+		score = availability*0.30 + internetScore*0.30 + stabilityScore*0.25 + opticalScore*0.15
+	} else {
+		score = availability*0.35 + internetScore*0.35 + stabilityScore*0.30
+	}
+	score = math.Round(score*10) / 10
+
+	grade := "A"
+	label := "Sangat Baik"
+	switch {
+	case score >= 90:
+		grade = "A"
+		label = "Sangat Baik"
+	case score >= 80:
+		grade = "B"
+		label = "Baik"
+	case score >= 65:
+		grade = "C"
+		label = "Perlu Perhatian"
+	default:
+		grade = "D"
+		label = "Kritis"
+	}
+
+	return HealthSummary{
+		Score: score,
+		Grade: grade,
+		Label: label,
+		Breakdown: HealthBreakdown{
+			Availability: math.Round(availability*10) / 10,
+			Internet:     math.Round(internetScore*10) / 10,
+			Stability:    math.Round(stabilityScore*10) / 10,
+			Optical:      math.Round(opticalScore*10) / 10,
+		},
+	}
+}
+
+func clampScore(v float64) float64 {
+	if v < 0 {
+		return 0
+	}
+	if v > 100 {
+		return 100
+	}
+	return v
+}
+
+// RenderCSV exports the NOC report as UTF-8 CSV (with BOM for Excel compatibility).
+func RenderCSV(r Report) ([]byte, error) {
+	var buf bytes.Buffer
+	buf.Write([]byte{0xEF, 0xBB, 0xBF})
+	w := csv.NewWriter(&buf)
+
+	scope := "Semua Perangkat"
+	if r.DeviceName != "" {
+		scope = r.DeviceName
+	}
+
+	rows := [][]string{
+		{"LAPORAN KUALITAS JARINGAN NOC"},
+		{"Periode", r.Period.Label, "Dari", r.Period.FromDate, "Sampai", r.Period.ToDate},
+		{"Cakupan", scope, "Skor Kesehatan", fmt.Sprintf("%.1f (Grade %s - %s)", r.Health.Score, r.Health.Grade, r.Health.Label)},
+		{},
+		{"RINGKASAN UTAMA", "NILAI"},
+		{"Uptime Perangkat (%)", formatOptFloat(r.Internet.DeviceUptimePct, 2)},
+		{"Latency Rata-rata (ms)", formatOptFloat(r.Internet.AvgLatencyMs, 2)},
+		{"Latency Puncak (ms)", formatOptFloat(r.Internet.MaxLatencyMs, 2)},
+		{"Packet Loss Rata-rata (%)", formatOptFloat(r.Internet.AvgPacketLoss, 2)},
+		{"PPPoE Aktif Rata-rata / Puncak", fmt.Sprintf("%.1f / %d", r.Subscribers.AvgPPPoE, r.Subscribers.MaxPPPoE)},
+		{"Hotspot Aktif Rata-rata / Puncak", fmt.Sprintf("%.1f / %d", r.Subscribers.AvgHotspot, r.Subscribers.MaxHotspot)},
+		{"ONU Online / Total / Redaman Lemah", fmt.Sprintf("%d / %d / %d", r.Subscribers.ONUOnline, r.Subscribers.ONUTotal, r.Subscribers.ONUWeakSignal)},
+		{"Total Insiden Putus / Pulih", fmt.Sprintf("%d / %d", r.Stability.OfflineEvents, r.Stability.OnlineEvents)},
+		{"Subjek Flapping / Intermittent", fmt.Sprintf("%d / %d", r.Stability.FlappingSubjects, r.Stability.IntermittentSubjects)},
+		{"Trafik Download Rata-rata / Puncak (bps)", fmt.Sprintf("%d / %d", r.Traffic.AvgRxBps, r.Traffic.MaxRxBps)},
+		{"Trafik Upload Rata-rata / Puncak (bps)", fmt.Sprintf("%d / %d", r.Traffic.AvgTxBps, r.Traffic.MaxTxBps)},
+		{"Tugas NOC Selesai / Dibuat / Aktif / Lewat Tenggat", fmt.Sprintf("%d / %d / %d / %d", r.Tasks.CompletedInPeriod, r.Tasks.CreatedInPeriod, r.Tasks.ActiveNow, r.Tasks.OverdueNow)},
+		{},
+		{"TREN PERIODE", "Uptime (%)", "Latency (ms)", "Packet Loss (%)", "Avg PPPoE", "Max PPPoE", "Avg Hotspot", "Max Hotspot", "Insiden", "Avg Rx (bps)", "Avg Tx (bps)"},
+	}
+
+	for _, b := range r.Series {
+		rows = append(rows, []string{
+			b.Bucket,
+			formatOptFloat(b.UptimePct, 2),
+			formatOptFloat(b.AvgLatencyMs, 2),
+			formatOptFloat(b.AvgPacketLoss, 2),
+			fmt.Sprintf("%.1f", b.AvgPPPoE),
+			strconv.Itoa(b.MaxPPPoE),
+			fmt.Sprintf("%.1f", b.AvgHotspot),
+			strconv.Itoa(b.MaxHotspot),
+			strconv.Itoa(b.Incidents),
+			strconv.FormatUint(b.AvgRxBps, 10),
+			strconv.FormatUint(b.AvgTxBps, 10),
+		})
+	}
+
+	rows = append(rows,
+		[]string{},
+		[]string{"TOP SUBJEK PALING SERING BERMASALAH", "Perangkat", "Kategori", "Tingkat", "Transisi", "Putus", "Pulih"},
+	)
+	for _, s := range r.Stability.TopUnstable {
+		rows = append(rows, []string{
+			s.SubjectName,
+			s.DeviceName,
+			strings.ToUpper(s.Category),
+			s.Severity,
+			strconv.Itoa(s.Transitions),
+			strconv.Itoa(s.OfflineCount),
+			strconv.Itoa(s.OnlineCount),
+		})
+	}
+
+	if err := w.WriteAll(rows); err != nil {
+		return nil, err
+	}
+	w.Flush()
+	return buf.Bytes(), w.Error()
+}
+
+// BuildSummaryMessage renders a concise executive NOC report for WA / Telegram.
+func BuildSummaryMessage(r Report, brand string, at time.Time) string {
+	brand = strings.TrimSpace(brand)
+	if brand == "" {
+		brand = "RT/RWNet"
+	}
+	scope := "Semua Perangkat"
+	if r.DeviceName != "" {
+		scope = r.DeviceName
+	}
+	local := at.In(jakarta)
+	ts := fmt.Sprintf("%02d %s %d %02d.%02d WIB", local.Day(), shortMonths[local.Month()-1], local.Year(), local.Hour(), local.Minute())
+
+	lines := []string{
+		fmt.Sprintf("📊 [%s] Laporan Kualitas Jaringan NOC", brand),
+		fmt.Sprintf("📅 Periode: %s", r.Period.Label),
+		fmt.Sprintf("🖥️ Cakupan: %s", scope),
+		fmt.Sprintf("🏆 Skor Kesehatan: %.1f/100 (Grade %s · %s)", r.Health.Score, r.Health.Grade, r.Health.Label),
+		"",
+		fmt.Sprintf("🌐 Internet: Uptime %s%% · Latency %s ms (max %s) · Loss %s%%",
+			formatOptFloat(r.Internet.DeviceUptimePct, 2),
+			formatOptFloat(r.Internet.AvgLatencyMs, 1),
+			formatOptFloat(r.Internet.MaxLatencyMs, 1),
+			formatOptFloat(r.Internet.AvgPacketLoss, 2),
+		),
+		fmt.Sprintf("👥 Pelanggan: PPPoE avg %.0f (max %d) · Hotspot avg %.0f (max %d)",
+			r.Subscribers.AvgPPPoE, r.Subscribers.MaxPPPoE, r.Subscribers.AvgHotspot, r.Subscribers.MaxHotspot,
+		),
+		fmt.Sprintf("📡 ONU OLT: %d/%d online (%.1f%%) · Redaman lemah: %d",
+			r.Subscribers.ONUOnline, r.Subscribers.ONUTotal, r.Subscribers.ONUOnlinePct, r.Subscribers.ONUWeakSignal,
+		),
+		fmt.Sprintf("⚡ Kestabilan: %d putus · %d flapping · %d intermittent",
+			r.Stability.OfflineEvents, r.Stability.FlappingSubjects, r.Stability.IntermittentSubjects,
+		),
+		fmt.Sprintf("📈 Trafik: Avg ↓ %s / ↑ %s · Puncak ↓ %s / ↑ %s",
+			formatBpsShort(r.Traffic.AvgRxBps), formatBpsShort(r.Traffic.AvgTxBps),
+			formatBpsShort(r.Traffic.MaxRxBps), formatBpsShort(r.Traffic.MaxTxBps),
+		),
+		fmt.Sprintf("✅ Tugas NOC: %d selesai periode ini · %d aktif (%d lewat tenggat)",
+			r.Tasks.CompletedInPeriod, r.Tasks.ActiveNow, r.Tasks.OverdueNow,
+		),
+		fmt.Sprintf("🕒 Dibuat: %s", ts),
+	}
+	return strings.Join(lines, "\n")
+}
+
+func formatOptFloat(v *float64, decimals int) string {
+	if v == nil {
+		return "-"
+	}
+	return fmt.Sprintf("%.*f", decimals, *v)
+}
+
+func formatBpsShort(bps uint64) string {
+	switch {
+	case bps >= 1_000_000_000:
+		return fmt.Sprintf("%.2f Gbps", float64(bps)/1_000_000_000)
+	case bps >= 1_000_000:
+		return fmt.Sprintf("%.2f Mbps", float64(bps)/1_000_000)
+	case bps >= 1_000:
+		return fmt.Sprintf("%.1f Kbps", float64(bps)/1_000)
+	default:
+		return fmt.Sprintf("%d bps", bps)
+	}
+}
+
+func bucketLabel(bucket, groupBy string) string {
+	if groupBy == "month" {
+		if t, err := time.Parse("2006-01", bucket); err == nil {
+			return fmt.Sprintf("%s %d", shortMonths[t.Month()-1], t.Year())
+		}
+		return bucket
+	}
+	if t, err := time.Parse("2006-01-02", bucket); err == nil {
+		return fmt.Sprintf("%02d %s", t.Day(), shortMonths[t.Month()-1])
+	}
+	return bucket
+}
+
+func sortTopUnstable(items []UnstableSubject, limit int) []UnstableSubject {
+	sort.Slice(items, func(i, j int) bool {
+		if items[i].Transitions != items[j].Transitions {
+			return items[i].Transitions > items[j].Transitions
+		}
+		if items[i].OfflineCount != items[j].OfflineCount {
+			return items[i].OfflineCount > items[j].OfflineCount
+		}
+		return items[i].LastEventAt.After(items[j].LastEventAt)
+	})
+	if len(items) > limit {
+		return items[:limit]
+	}
+	return items
+}

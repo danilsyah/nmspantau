@@ -2337,6 +2337,17 @@ tbody tr:hover {
 	}
 }
 
+.dashboard-quick-bars {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+	gap: 14px;
+	margin-bottom: 18px;
+}
+
+.dashboard-quick-bars .subscriber-summary-bar {
+	margin-bottom: 0;
+}
+
 .subscriber-summary-bar {
 	display: flex;
 	flex-wrap: wrap;
