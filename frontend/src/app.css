@@ -1710,13 +1710,35 @@ tbody tr:hover {
 }
 
 .pon-select {
-	padding: 8px 12px;
+	appearance: none;
+	-webkit-appearance: none;
+	min-height: 38px;
+	padding: 8px 34px 8px 12px;
 	border: 1px solid var(--border);
 	border-radius: 10px;
-	background: #fff;
+	background-color: #fff;
+	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+	background-repeat: no-repeat;
+	background-position: right 10px center;
+	background-size: 15px 15px;
 	color: var(--text);
 	font-size: 13px;
 	font-weight: 600;
+	line-height: 1.4;
+	cursor: pointer;
+	transition:
+		border-color 0.15s ease,
+		box-shadow 0.15s ease;
+}
+
+.pon-select:hover {
+	border-color: #cbd5e1;
+}
+
+.pon-select:focus {
+	border-color: var(--primary);
+	outline: none;
+	box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
 }
 
 .onu-table {

@@ -312,7 +312,7 @@
 
 		{#if deviceOptions.length > 1}
 			<select
-				class="onu-select"
+				class="pon-select"
 				aria-label="Filter perangkat"
 				bind:value={deviceFilter}
 			>
