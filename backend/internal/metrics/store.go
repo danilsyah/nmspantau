@@ -210,19 +210,30 @@ func (s *MySQLStore) Traffic(ctx context.Context, filter HistoryFilter) ([]Traff
 }
 
 func (s *MySQLStore) PruneBefore(ctx context.Context, cutoff time.Time) (int64, error) {
-	result, err := s.db.ExecContext(ctx,
-		`DELETE FROM network_metrics WHERE recorded_at < ?`,
-		cutoff.UTC(),
-	)
-	if err != nil {
-		return 0, fmt.Errorf("prune metrics before %s: %w", cutoff.UTC().Format(time.RFC3339), err)
-	}
+	cutoffUTC := cutoff.UTC()
+	var total int64
+	for {
+		if ctx.Err() != nil {
+			return total, ctx.Err()
+		}
+		result, err := s.db.ExecContext(ctx,
+			`DELETE FROM network_metrics WHERE recorded_at < ? LIMIT ?`,
+			cutoffUTC, pruneChunkSize,
+		)
+		if err != nil {
+			return total, fmt.Errorf("prune metrics before %s: %w", cutoffUTC.Format(time.RFC3339), err)
+		}
 
-	deleted, err := result.RowsAffected()
-	if err != nil {
-		return 0, fmt.Errorf("read pruned metric count: %w", err)
+		deleted, err := result.RowsAffected()
+		if err != nil {
+			return total, fmt.Errorf("read pruned metric count: %w", err)
+		}
+		total += deleted
+		if deleted < pruneChunkSize {
+			break
+		}
 	}
-	return deleted, nil
+	return total, nil
 }
 
 type scanner interface {

@@ -274,8 +274,19 @@ export async function testTelegramGateway(): Promise<void> {
 	});
 }
 
+const APP_NAME_CACHE_TTL_MS = 30_000;
+let appNameCache: { value: string; expiresAt: number } | null = null;
+
 export async function getAppName(): Promise<string> {
+	const now = Date.now();
+	if (appNameCache && now < appNameCache.expiresAt) {
+		return appNameCache.value;
+	}
 	const payload = await request<{ data: { appName: string } }>('/api/v1/settings/app-name');
+	appNameCache = {
+		value: payload.data.appName,
+		expiresAt: now + APP_NAME_CACHE_TTL_MS
+	};
 	return payload.data.appName;
 }
 
@@ -291,6 +302,10 @@ export async function saveBrandingSettings(
 		method: 'PUT',
 		body: JSON.stringify(input)
 	});
+	appNameCache = {
+		value: payload.data.appName,
+		expiresAt: Date.now() + APP_NAME_CACHE_TTL_MS
+	};
 	return payload.data;
 }
 

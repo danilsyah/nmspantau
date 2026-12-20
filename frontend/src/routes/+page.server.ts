@@ -27,7 +27,9 @@ export const load: PageServerLoad = async ({ url }) => {
 	try {
 		const [deviceRows, interfaceRows, trafficRows, healthRows] = await Promise.all([
 			listDevices(),
-			listInterfaces().catch(() => [] as InterfaceInfo[]),
+			device > 0
+				? listInterfaces(device).catch(() => [] as InterfaceInfo[])
+				: Promise.resolve([] as InterfaceInfo[]),
 			(device > 0 ? listDeviceTraffic(device, iface, range) : listTraffic(range)).catch(
 				() => [] as TrafficPoint[]
 			),

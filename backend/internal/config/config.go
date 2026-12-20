@@ -20,8 +20,9 @@ type Config struct {
 	DBMaxIdleConns         int
 	CollectorInterval      time.Duration
 	CollectorTimeout       time.Duration
-	CollectorConcurrency   int
-	CollectorRetentionDays int
+	CollectorConcurrency            int
+	CollectorRetentionDays          int
+	CollectorInterfaceRetentionDays int
 	PingInterval           time.Duration
 	PingTimeout            time.Duration
 	PingCount              int
@@ -52,8 +53,9 @@ func Load() (Config, error) {
 		DBMaxIdleConns:         envInt("DB_MAX_IDLE_CONNS", 5),
 		CollectorInterval:      envDuration("COLLECTOR_INTERVAL", 30*time.Second),
 		CollectorTimeout:       envDuration("COLLECTOR_TIMEOUT", 5*time.Second),
-		CollectorConcurrency:   envInt("COLLECTOR_CONCURRENCY", 8),
-		CollectorRetentionDays: envInt("COLLECTOR_RETENTION_DAYS", 7),
+		CollectorConcurrency:            envInt("COLLECTOR_CONCURRENCY", 8),
+		CollectorRetentionDays:          envInt("COLLECTOR_RETENTION_DAYS", 7),
+		CollectorInterfaceRetentionDays: envInt("COLLECTOR_INTERFACE_RETENTION_DAYS", 2),
 		PingInterval:           envDuration("PING_INTERVAL", 2*time.Minute),
 		PingTimeout:            envDuration("PING_TIMEOUT", 10*time.Second),
 		PingCount:              envInt("PING_COUNT", 5),

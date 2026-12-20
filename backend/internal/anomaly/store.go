@@ -144,15 +144,11 @@ func (s *MySQLStore) loadONUMeta(ctx context.Context, deviceID int64) (map[subje
 }
 
 func (s *MySQLStore) loadInterfaceMeta(ctx context.Context, deviceID int64) (map[subjectID]InterfaceMeta, error) {
-	// Fetch latest status and caller_id per (device_id, interface_name).
-	query := `SELECT m.device_id, m.interface_name, COALESCE(m.oper_status, ''), COALESCE(m.caller_id, '')
-		FROM network_interface_metrics m
-		INNER JOIN (
-			SELECT device_id, interface_name, MAX(id) AS latest_id
-			FROM network_interface_metrics
-			WHERE ? = 0 OR device_id = ?
-			GROUP BY device_id, interface_name
-		) latest ON m.id = latest.latest_id`
+	// Fetch latest status and caller_id per (device_id, interface_name) from the
+	// materialized snapshot table instead of scanning network_interface_metrics.
+	query := `SELECT device_id, interface_name, COALESCE(oper_status, ''), COALESCE(caller_id, '')
+		FROM network_interface_latest
+		WHERE ? = 0 OR device_id = ?`
 
 	rows, err := s.db.QueryContext(ctx, query, deviceID, deviceID)
 	if err != nil {

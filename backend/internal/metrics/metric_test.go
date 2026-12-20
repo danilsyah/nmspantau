@@ -40,3 +40,46 @@ func TestComputeThroughputBpsGuards(t *testing.T) {
 		t.Fatalf("expected nil when elapsed is zero, got %d", *got)
 	}
 }
+
+func TestBuildInterfaceBatchArgs(t *testing.T) {
+	fallback := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	recorded := time.Date(2026, 12, 20, 9, 59, 30, 0, time.UTC)
+	inOct := uint64(1234)
+	rx := uint64(50000)
+
+	placeholders, args := buildInterfaceBatchArgs([]InterfaceRecordInput{
+		{
+			DeviceID:   6,
+			Name:       "ether1",
+			RecordedAt: recorded,
+			InOctets:   &inOct,
+			RxBps:      &rx,
+			Status:     "up",
+			CallerID:   "  AA:BB:CC:DD:EE:FF  ",
+		},
+		{
+			DeviceID: 6,
+			Name:     "<pppoe-user1>",
+		},
+	}, fallback)
+
+	wantPlaceholders := "(?,?,?,?,?,?,?,?,?),(?,?,?,?,?,?,?,?,?)"
+	if placeholders != wantPlaceholders {
+		t.Fatalf("placeholders = %q, want %q", placeholders, wantPlaceholders)
+	}
+	if len(args) != 18 {
+		t.Fatalf("len(args) = %d, want 18", len(args))
+	}
+	if args[2] != recorded {
+		t.Fatalf("first recordedAt = %v, want %v", args[2], recorded)
+	}
+	if args[8] != "AA:BB:CC:DD:EE:FF" {
+		t.Fatalf("trimmed callerID = %q, want %q", args[8], "AA:BB:CC:DD:EE:FF")
+	}
+	if args[11] != fallback {
+		t.Fatalf("second fallback recordedAt = %v, want %v", args[11], fallback)
+	}
+	if args[16] != nil {
+		t.Fatalf("empty status should encode as nil, got %v", args[16])
+	}
+}

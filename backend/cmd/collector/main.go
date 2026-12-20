@@ -63,16 +63,21 @@ func run(logger *slog.Logger) error {
 	if cfg.CollectorRetentionDays > 0 {
 		retention = time.Duration(cfg.CollectorRetentionDays) * 24 * time.Hour
 	}
+	var interfaceRetention time.Duration
+	if cfg.CollectorInterfaceRetentionDays > 0 {
+		interfaceRetention = time.Duration(cfg.CollectorInterfaceRetentionDays) * 24 * time.Hour
+	}
 
 	worker := collector.NewWorker(deviceStore, metricStore, poller, logger, collector.WorkerOptions{
-		Interval:    cfg.CollectorInterval,
-		Timeout:     cfg.CollectorTimeout,
-		Concurrency: cfg.CollectorConcurrency,
-		Retention:   retention,
-		Interfaces:  metrics.NewMySQLInterfaceStore(db),
-		OLTStore:    oltonu.NewMySQLStore(db),
-		OLTPoller:   oltonu.NewSNMPPoller(cfg.OLTPollTimeout),
-		OLTTimeout:  cfg.OLTPollTimeout,
+		Interval:           cfg.CollectorInterval,
+		Timeout:            cfg.CollectorTimeout,
+		Concurrency:        cfg.CollectorConcurrency,
+		Retention:          retention,
+		InterfaceRetention: interfaceRetention,
+		Interfaces:         metrics.NewMySQLInterfaceStore(db),
+		OLTStore:           oltonu.NewMySQLStore(db),
+		OLTPoller:          oltonu.NewSNMPPoller(cfg.OLTPollTimeout),
+		OLTTimeout:         cfg.OLTPollTimeout,
 	})
 
 	var pingRetention time.Duration

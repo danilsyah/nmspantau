@@ -131,19 +131,33 @@ func (s *MySQLStore) History(ctx context.Context, deviceID int64, filter History
 	return scanChecks(rows)
 }
 
-func (s *MySQLStore) PruneBefore(ctx context.Context, cutoff time.Time) (int64, error) {
-	result, err := s.db.ExecContext(ctx,
-		`DELETE FROM ping_checks WHERE recorded_at < ?`, cutoff.UTC(),
-	)
-	if err != nil {
-		return 0, fmt.Errorf("prune ping checks before %s: %w", cutoff.UTC().Format(time.RFC3339), err)
-	}
+const pingPruneChunkSize = 5000
 
-	deleted, err := result.RowsAffected()
-	if err != nil {
-		return 0, fmt.Errorf("read pruned ping check count: %w", err)
+func (s *MySQLStore) PruneBefore(ctx context.Context, cutoff time.Time) (int64, error) {
+	cutoffUTC := cutoff.UTC()
+	var total int64
+	for {
+		if ctx.Err() != nil {
+			return total, ctx.Err()
+		}
+		result, err := s.db.ExecContext(ctx,
+			`DELETE FROM ping_checks WHERE recorded_at < ? LIMIT ?`,
+			cutoffUTC, pingPruneChunkSize,
+		)
+		if err != nil {
+			return total, fmt.Errorf("prune ping checks before %s: %w", cutoffUTC.Format(time.RFC3339), err)
+		}
+
+		deleted, err := result.RowsAffected()
+		if err != nil {
+			return total, fmt.Errorf("read pruned ping check count: %w", err)
+		}
+		total += deleted
+		if deleted < pingPruneChunkSize {
+			break
+		}
 	}
-	return deleted, nil
+	return total, nil
 }
 
 type scanner interface {

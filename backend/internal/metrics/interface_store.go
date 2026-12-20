@@ -58,6 +58,11 @@ func NewMySQLInterfaceStore(db *sql.DB) *MySQLInterfaceStore {
 	return &MySQLInterfaceStore{db: db}
 }
 
+const (
+	interfaceBatchChunkSize = 200
+	pruneChunkSize          = 5000
+)
+
 func (s *MySQLInterfaceStore) RecordBatch(ctx context.Context, inputs []InterfaceRecordInput) error {
 	if len(inputs) == 0 {
 		return nil
@@ -69,29 +74,16 @@ func (s *MySQLInterfaceStore) RecordBatch(ctx context.Context, inputs []Interfac
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	statement, err := tx.PrepareContext(ctx,
-		`INSERT INTO network_interface_metrics (
-			device_id, interface_name, recorded_at,
-			in_octets, out_octets, rx_bps, tx_bps, oper_status, caller_id
-		 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-	)
-	if err != nil {
-		return fmt.Errorf("prepare interface metrics insert: %w", err)
-	}
-	defer statement.Close()
+	now := time.Now().UTC()
+	for start := 0; start < len(inputs); start += interfaceBatchChunkSize {
+		end := min(start+interfaceBatchChunkSize, len(inputs))
+		chunk := inputs[start:end]
 
-	for _, input := range inputs {
-		recordedAt := input.RecordedAt.UTC()
-		if recordedAt.IsZero() {
-			recordedAt = time.Now().UTC()
+		if err := execInterfaceChunkInsert(ctx, tx, chunk, now); err != nil {
+			return err
 		}
-		if _, err := statement.ExecContext(ctx,
-			input.DeviceID, input.Name, recordedAt,
-			nullUint64Ptr(input.InOctets), nullUint64Ptr(input.OutOctets),
-			nullUint64Ptr(input.RxBps), nullUint64Ptr(input.TxBps),
-			nullOperStatus(input.Status), strings.TrimSpace(input.CallerID),
-		); err != nil {
-			return fmt.Errorf("record interface %s for device %d: %w", input.Name, input.DeviceID, err)
+		if err := execInterfaceLatestUpsert(ctx, tx, chunk, now); err != nil {
+			return err
 		}
 	}
 
@@ -101,17 +93,68 @@ func (s *MySQLInterfaceStore) RecordBatch(ctx context.Context, inputs []Interfac
 	return nil
 }
 
+func execInterfaceChunkInsert(ctx context.Context, tx *sql.Tx, chunk []InterfaceRecordInput, fallbackTime time.Time) error {
+	placeholders, args := buildInterfaceBatchArgs(chunk, fallbackTime)
+	query := `INSERT INTO network_interface_metrics (
+		device_id, interface_name, recorded_at,
+		in_octets, out_octets, rx_bps, tx_bps, oper_status, caller_id
+	) VALUES ` + placeholders
+	if _, err := tx.ExecContext(ctx, query, args...); err != nil {
+		return fmt.Errorf("record interface metrics batch (%d rows): %w", len(chunk), err)
+	}
+	return nil
+}
+
+func execInterfaceLatestUpsert(ctx context.Context, tx *sql.Tx, chunk []InterfaceRecordInput, fallbackTime time.Time) error {
+	placeholders, args := buildInterfaceBatchArgs(chunk, fallbackTime)
+	query := `INSERT INTO network_interface_latest (
+		device_id, interface_name, recorded_at,
+		in_octets, out_octets, rx_bps, tx_bps, oper_status, caller_id
+	) VALUES ` + placeholders + `
+	ON DUPLICATE KEY UPDATE
+		recorded_at = VALUES(recorded_at),
+		in_octets = VALUES(in_octets),
+		out_octets = VALUES(out_octets),
+		rx_bps = VALUES(rx_bps),
+		tx_bps = VALUES(tx_bps),
+		oper_status = VALUES(oper_status),
+		caller_id = IF(VALUES(caller_id) <> '', VALUES(caller_id), caller_id)`
+	if _, err := tx.ExecContext(ctx, query, args...); err != nil {
+		return fmt.Errorf("upsert latest interface metrics batch (%d rows): %w", len(chunk), err)
+	}
+	return nil
+}
+
+func buildInterfaceBatchArgs(chunk []InterfaceRecordInput, fallbackTime time.Time) (string, []any) {
+	var placeholders strings.Builder
+	placeholders.Grow(len(chunk) * 28)
+	args := make([]any, 0, len(chunk)*9)
+
+	for i, input := range chunk {
+		if i > 0 {
+			placeholders.WriteByte(',')
+		}
+		placeholders.WriteString("(?,?,?,?,?,?,?,?,?)")
+		recordedAt := input.RecordedAt.UTC()
+		if recordedAt.IsZero() {
+			recordedAt = fallbackTime
+		}
+		args = append(args,
+			input.DeviceID, input.Name, recordedAt,
+			nullUint64Ptr(input.InOctets), nullUint64Ptr(input.OutOctets),
+			nullUint64Ptr(input.RxBps), nullUint64Ptr(input.TxBps),
+			nullOperStatus(input.Status), strings.TrimSpace(input.CallerID),
+		)
+	}
+	return placeholders.String(), args
+}
+
 func (s *MySQLInterfaceStore) List(ctx context.Context, deviceID int64) ([]InterfaceInfo, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT m.device_id, d.name, m.interface_name, m.rx_bps, m.tx_bps
-		 FROM network_interface_metrics m
+		 FROM network_interface_latest m
 		 INNER JOIN rtrwnet_devices d ON d.id = m.device_id
-		 INNER JOIN (
-		     SELECT device_id, interface_name, MAX(id) AS latest_id
-		     FROM network_interface_metrics
-		     WHERE ? = 0 OR device_id = ?
-		     GROUP BY device_id, interface_name
-		 ) latest ON m.id = latest.latest_id
+		 WHERE ? = 0 OR m.device_id = ?
 		 ORDER BY d.name ASC, m.interface_name ASC`,
 		deviceID, deviceID,
 	)
@@ -203,13 +246,8 @@ func (s *MySQLInterfaceStore) Traffic(ctx context.Context, deviceID int64, name 
 func (s *MySQLInterfaceStore) LatestStatuses(ctx context.Context) ([]InterfaceState, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT m.device_id, d.name, m.interface_name, COALESCE(m.oper_status, ''), COALESCE(m.caller_id, ''), m.recorded_at
-		 FROM network_interface_metrics m
+		 FROM network_interface_latest m
 		 INNER JOIN rtrwnet_devices d ON d.id = m.device_id
-		 INNER JOIN (
-		     SELECT device_id, interface_name, MAX(id) AS latest_id
-		     FROM network_interface_metrics
-		     GROUP BY device_id, interface_name
-		 ) latest ON m.id = latest.latest_id
 		 WHERE m.oper_status IS NOT NULL
 		 ORDER BY d.name ASC, m.interface_name ASC`,
 	)
@@ -240,16 +278,37 @@ func nullOperStatus(v string) any {
 }
 
 func (s *MySQLInterfaceStore) PruneBefore(ctx context.Context, cutoff time.Time) (int64, error) {
-	result, err := s.db.ExecContext(ctx,
-		`DELETE FROM network_interface_metrics WHERE recorded_at < ?`, cutoff.UTC(),
-	)
-	if err != nil {
-		return 0, fmt.Errorf("prune interface metrics before %s: %w", cutoff.UTC().Format(time.RFC3339), err)
+	cutoffUTC := cutoff.UTC()
+	var total int64
+	for {
+		if ctx.Err() != nil {
+			return total, ctx.Err()
+		}
+		result, err := s.db.ExecContext(ctx,
+			`DELETE FROM network_interface_metrics WHERE recorded_at < ? LIMIT ?`,
+			cutoffUTC, pruneChunkSize,
+		)
+		if err != nil {
+			return total, fmt.Errorf("prune interface metrics before %s: %w", cutoffUTC.Format(time.RFC3339), err)
+		}
+		deleted, err := result.RowsAffected()
+		if err != nil {
+			return total, fmt.Errorf("read pruned interface metric count: %w", err)
+		}
+		total += deleted
+		if deleted < pruneChunkSize {
+			break
+		}
 	}
 
-	deleted, err := result.RowsAffected()
-	if err != nil {
-		return 0, fmt.Errorf("read pruned interface metric count: %w", err)
+	// Also trim stale vanished interfaces (e.g. old dynamic PPPoE sessions) from
+	// network_interface_latest once they are older than the retention window.
+	if _, err := s.db.ExecContext(ctx,
+		`DELETE FROM network_interface_latest WHERE recorded_at < ?`,
+		cutoffUTC,
+	); err != nil {
+		return total, fmt.Errorf("prune latest interface snapshots before %s: %w", cutoffUTC.Format(time.RFC3339), err)
 	}
-	return deleted, nil
+
+	return total, nil
 }

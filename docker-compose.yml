@@ -50,7 +50,7 @@ services:
       interval: 10s
       timeout: 3s
       retries: 5
-      start_period: 10s
+      start_period: 30s
 
   collector:
     build:
@@ -64,6 +64,7 @@ services:
       COLLECTOR_TIMEOUT: ${COLLECTOR_TIMEOUT:-5s}
       COLLECTOR_CONCURRENCY: ${COLLECTOR_CONCURRENCY:-8}
       COLLECTOR_RETENTION_DAYS: ${COLLECTOR_RETENTION_DAYS:-7}
+      COLLECTOR_INTERFACE_RETENTION_DAYS: ${COLLECTOR_INTERFACE_RETENTION_DAYS:-2}
       OLT_POLL_TIMEOUT: ${OLT_POLL_TIMEOUT:-40s}
       PING_INTERVAL: ${PING_INTERVAL:-2m}
       PING_TIMEOUT: ${PING_TIMEOUT:-10s}

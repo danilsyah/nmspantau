@@ -160,20 +160,22 @@ func (s *MySQLStore) Authenticate(ctx context.Context, token string) (Session, e
 	tokenHash := HashSessionToken(token)
 
 	var (
-		userID    int64
-		expiresAt time.Time
+		userID     int64
+		expiresAt  time.Time
+		lastSeenAt sql.NullTime
 	)
 	err := s.db.QueryRowContext(ctx,
-		`SELECT user_id, expires_at FROM user_sessions WHERE token_hash = ?`,
+		`SELECT user_id, expires_at, last_seen_at FROM user_sessions WHERE token_hash = ?`,
 		tokenHash,
-	).Scan(&userID, &expiresAt)
+	).Scan(&userID, &expiresAt, &lastSeenAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Session{}, ErrUnauthorized
 	}
 	if err != nil {
 		return Session{}, fmt.Errorf("find session: %w", err)
 	}
-	if time.Now().After(expiresAt) {
+	now := time.Now()
+	if now.After(expiresAt) {
 		_, _ = s.db.ExecContext(ctx, `DELETE FROM user_sessions WHERE token_hash = ?`, tokenHash)
 		return Session{}, ErrUnauthorized
 	}
@@ -194,7 +196,11 @@ func (s *MySQLStore) Authenticate(ctx context.Context, token string) (Session, e
 	if err != nil {
 		return Session{}, err
 	}
-	_, _ = s.db.ExecContext(ctx, `UPDATE user_sessions SET last_seen_at = ? WHERE token_hash = ?`, time.Now(), tokenHash)
+	// Throttle last_seen_at writes to avoid row-lock contention when one page
+	// load issues several concurrent API requests with the same session token.
+	if !lastSeenAt.Valid || now.Sub(lastSeenAt.Time) >= time.Minute {
+		_, _ = s.db.ExecContext(ctx, `UPDATE user_sessions SET last_seen_at = ? WHERE token_hash = ?`, now, tokenHash)
+	}
 
 	return Session{User: user, Permissions: permissions, ExpiresAt: expiresAt}, nil
 }

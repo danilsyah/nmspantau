@@ -23,14 +23,15 @@ type interfaceKey struct {
 }
 
 type WorkerOptions struct {
-	Interval    time.Duration
-	Timeout     time.Duration
-	Concurrency int
-	Retention   time.Duration
-	Interfaces  metrics.InterfaceStore
-	OLTStore    oltonu.Store
-	OLTPoller   oltonu.Poller
-	OLTTimeout  time.Duration
+	Interval           time.Duration
+	Timeout            time.Duration
+	Concurrency        int
+	Retention          time.Duration
+	InterfaceRetention time.Duration
+	Interfaces         metrics.InterfaceStore
+	OLTStore           oltonu.Store
+	OLTPoller          oltonu.Poller
+	OLTTimeout         time.Duration
 }
 
 // Worker periodically polls all registered devices, computes interface
@@ -47,8 +48,9 @@ type Worker struct {
 	interval    time.Duration
 	timeout     time.Duration
 	oltTimeout  time.Duration
-	concurrency int
-	retention   time.Duration
+	concurrency        int
+	retention          time.Duration
+	interfaceRetention time.Duration
 
 	mu                     sync.Mutex
 	lastCounters           map[int64]counterSnapshot
@@ -82,19 +84,25 @@ func NewWorker(devices device.Store, metricStore metrics.Store, poller Poller, l
 		poller = NewDevicePoller(timeout)
 	}
 
+	interfaceRetention := opts.InterfaceRetention
+	if interfaceRetention <= 0 {
+		interfaceRetention = opts.Retention
+	}
+
 	return &Worker{
-		devices:               devices,
-		metrics:               metricStore,
-		interfaces:            opts.Interfaces,
-		oltStore:              opts.OLTStore,
-		oltPoller:             opts.OLTPoller,
-		poller:                poller,
-		logger:                logger,
-		interval:              interval,
-		timeout:               timeout,
-		oltTimeout:            oltTimeout,
-		concurrency:           concurrency,
-		retention:             opts.Retention,
+		devices:                devices,
+		metrics:                metricStore,
+		interfaces:             opts.Interfaces,
+		oltStore:               opts.OLTStore,
+		oltPoller:              opts.OLTPoller,
+		poller:                 poller,
+		logger:                 logger,
+		interval:               interval,
+		timeout:                timeout,
+		oltTimeout:             oltTimeout,
+		concurrency:            concurrency,
+		retention:              opts.Retention,
+		interfaceRetention:     interfaceRetention,
 		lastCounters:           make(map[int64]counterSnapshot),
 		lastInterfaceCounters:  make(map[interfaceKey]counterSnapshot),
 		lastInterfaceCallerIDs: make(map[interfaceKey]string),
@@ -108,6 +116,7 @@ func (w *Worker) Run(ctx context.Context) {
 		"timeout", w.timeout.String(),
 		"concurrency", w.concurrency,
 		"retention", w.retention.String(),
+		"interface_retention", w.interfaceRetention.String(),
 	)
 
 	w.RunOnce(ctx)
@@ -348,7 +357,7 @@ func (w *Worker) triggerOLTONUPoll(ctx context.Context, dev device.Device) {
 }
 
 func (w *Worker) pruneExpired(ctx context.Context) {
-	if w.retention <= 0 {
+	if w.retention <= 0 && w.interfaceRetention <= 0 {
 		return
 	}
 
@@ -364,19 +373,22 @@ func (w *Worker) pruneExpired(ctx context.Context) {
 		return
 	}
 
-	cutoff := now.Add(-w.retention)
-	deleted, err := w.metrics.PruneBefore(ctx, cutoff)
-	if err != nil {
-		w.logger.Error("failed to prune expired metrics", "error", err)
-	}
-	if deleted > 0 {
-		w.logger.Info("pruned expired metrics", "deleted", deleted)
+	if w.retention > 0 {
+		cutoff := now.Add(-w.retention)
+		deleted, err := w.metrics.PruneBefore(ctx, cutoff)
+		if err != nil {
+			w.logger.Error("failed to prune expired metrics", "error", err)
+		}
+		if deleted > 0 {
+			w.logger.Info("pruned expired metrics", "deleted", deleted)
+		}
 	}
 
-	if w.interfaces == nil {
+	if w.interfaces == nil || w.interfaceRetention <= 0 {
 		return
 	}
-	deleted, err = w.interfaces.PruneBefore(ctx, cutoff)
+	interfaceCutoff := now.Add(-w.interfaceRetention)
+	deleted, err := w.interfaces.PruneBefore(ctx, interfaceCutoff)
 	if err != nil {
 		w.logger.Error("failed to prune expired interface metrics", "error", err)
 		return

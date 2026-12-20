@@ -198,6 +198,7 @@ type fakeMetricStore struct {
 	mu      sync.Mutex
 	records []metrics.RecordInput
 	latest  map[int64]*metrics.Metric
+	pruned  []time.Time
 }
 
 func (f *fakeMetricStore) Record(_ context.Context, input metrics.RecordInput) (metrics.Metric, error) {
@@ -236,11 +237,17 @@ func (f *fakeMetricStore) History(context.Context, int64, metrics.HistoryFilter)
 func (f *fakeMetricStore) Traffic(context.Context, metrics.HistoryFilter) ([]metrics.TrafficPoint, error) {
 	return nil, nil
 }
-func (f *fakeMetricStore) PruneBefore(context.Context, time.Time) (int64, error) { return 0, nil }
+func (f *fakeMetricStore) PruneBefore(_ context.Context, cutoff time.Time) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.pruned = append(f.pruned, cutoff)
+	return 0, nil
+}
 
 type fakeInterfaceStore struct {
 	mu      sync.Mutex
 	batches [][]metrics.InterfaceRecordInput
+	pruned  []time.Time
 }
 
 func (f *fakeInterfaceStore) RecordBatch(_ context.Context, inputs []metrics.InterfaceRecordInput) error {
@@ -258,7 +265,10 @@ func (f *fakeInterfaceStore) Traffic(context.Context, int64, string, metrics.His
 func (f *fakeInterfaceStore) LatestStatuses(context.Context) ([]metrics.InterfaceState, error) {
 	return nil, nil
 }
-func (f *fakeInterfaceStore) PruneBefore(context.Context, time.Time) (int64, error) {
+func (f *fakeInterfaceStore) PruneBefore(_ context.Context, cutoff time.Time) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.pruned = append(f.pruned, cutoff)
 	return 0, nil
 }
 
@@ -359,5 +369,31 @@ func TestWorkerComputesThroughputAndUpdatesStatus(t *testing.T) {
 	latestInterface := interfaceStore.batches[1][0]
 	if latestInterface.Name != "ether1" || latestInterface.RxBps == nil || *latestInterface.RxBps != 100_000 {
 		t.Fatalf("unexpected interface sample: %+v", latestInterface)
+	}
+}
+
+func TestWorkerPrunesInterfacesWithSeparateRetention(t *testing.T) {
+	devStore := &fakeDeviceStore{}
+	metricStore := &fakeMetricStore{}
+	interfaceStore := &fakeInterfaceStore{}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	worker := NewWorker(devStore, metricStore, &fakePoller{}, logger, WorkerOptions{
+		Retention:          7 * 24 * time.Hour,
+		InterfaceRetention: 48 * time.Hour,
+		Interfaces:         interfaceStore,
+	})
+
+	worker.RunOnce(context.Background())
+
+	if len(metricStore.pruned) != 1 {
+		t.Fatalf("expected 1 metric prune call, got %d", len(metricStore.pruned))
+	}
+	if len(interfaceStore.pruned) != 1 {
+		t.Fatalf("expected 1 interface prune call, got %d", len(interfaceStore.pruned))
+	}
+	delta := interfaceStore.pruned[0].Sub(metricStore.pruned[0])
+	if delta < 4*24*time.Hour || delta > 6*24*time.Hour {
+		t.Fatalf("expected interface cutoff ~5 days newer than metric cutoff, got delta %v", delta)
 	}
 }
