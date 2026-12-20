@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import '#lib/styles/onus.css';
 	import OltOnuTable from '#lib/components/OltOnuTable.svelte';
 	import type { ActionData, PageData } from './$types';
 

@@ -1,0 +1,331 @@
+/* ---------- Settings, Notification channels & RBAC (route-scoped) ---------- */
+
+.channel-grid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 14px;
+	max-width: 940px;
+	margin-bottom: 18px;
+}
+
+.channel-card {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	padding: 16px 18px;
+	border: 1.5px solid var(--border);
+	border-radius: var(--radius-md);
+	background: var(--surface);
+	color: inherit;
+	text-align: left;
+	cursor: pointer;
+	box-shadow: var(--shadow-sm);
+	transition:
+		border-color 0.15s ease,
+		box-shadow 0.15s ease,
+		background 0.15s ease;
+}
+
+.channel-card:hover {
+	border-color: #cbd5e1;
+}
+
+.channel-card.active {
+	border-color: var(--primary);
+	background: #f8fbff;
+	box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+}
+
+.channel-card-head {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 10px;
+}
+
+.channel-title {
+	display: block;
+	font-size: 15px;
+	font-weight: 700;
+}
+
+.channel-sub {
+	display: block;
+	margin-top: 2px;
+	font-size: 12px;
+	color: var(--muted);
+}
+
+.channel-target {
+	margin: 0;
+	font-size: 12px;
+	color: var(--muted);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.settings-layout {
+	display: grid;
+	gap: 18px;
+	max-width: 940px;
+}
+
+.brand-preview {
+	padding: 12px 14px;
+	border: 1px solid var(--border);
+	border-radius: 10px;
+	background: var(--surface-muted);
+}
+
+.brand-preview-label {
+	display: block;
+	margin-bottom: 6px;
+	font-size: 11px;
+	font-weight: 700;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: var(--muted);
+}
+
+.brand-preview pre {
+	margin: 0;
+	font-family: var(--font-mono);
+	font-size: 12.5px;
+	line-height: 1.5;
+	white-space: pre-wrap;
+	color: var(--text);
+}
+
+.app-name-preview {
+	display: grid;
+	gap: 8px;
+}
+
+.app-name-preview-label {
+	font-size: 11px;
+	font-weight: 700;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: var(--muted);
+}
+
+.app-name-preview-card {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	width: fit-content;
+	max-width: 100%;
+	padding: 10px 14px;
+	border-radius: 12px;
+	background: var(--sidebar);
+}
+
+.app-name-preview-card .brand-name {
+	max-width: 240px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.settings-summary {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 16px;
+	margin: 0;
+	padding: 20px 22px;
+}
+
+.settings-summary dt {
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--muted);
+}
+
+.settings-summary dd {
+	margin: 5px 0 0;
+	font-size: 13.5px;
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+
+.settings-form {
+	display: grid;
+	gap: 16px;
+	padding: 22px;
+}
+
+.settings-test {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 14px;
+	padding: 20px 22px;
+}
+
+.settings-test p {
+	max-width: 640px;
+	margin: 0;
+}
+
+.settings-steps {
+	display: grid;
+	gap: 9px;
+	margin: 0;
+	padding: 20px 22px 22px 42px;
+	font-size: 13.5px;
+	line-height: 1.55;
+}
+
+.settings-steps li::marker {
+	font-weight: 700;
+	color: var(--primary);
+}
+
+.rbac-form-card {
+	max-width: 980px;
+	margin-bottom: 18px;
+}
+
+.rbac-table td {
+	white-space: nowrap;
+}
+
+.rbac-table .rbac-desc {
+	max-width: 280px;
+	white-space: normal;
+	line-height: 1.5;
+	color: var(--muted);
+}
+
+.rbac-user-name,
+.rbac-role-name {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	max-width: 240px;
+}
+
+.col-actions {
+	text-align: right;
+}
+
+.permission-groups {
+	display: grid;
+	gap: 14px;
+}
+
+.permission-group {
+	margin: 0;
+	padding: 14px 16px 16px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+	background: var(--surface-muted);
+}
+
+.permission-group legend {
+	padding: 0 6px;
+	font-size: 11px;
+	font-weight: 700;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	color: var(--muted);
+}
+
+.permission-grid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 10px;
+}
+
+.permission-option {
+	display: flex;
+	align-items: flex-start;
+	gap: 10px;
+	padding: 12px;
+	border: 1px solid var(--border);
+	border-radius: 10px;
+	background: var(--surface);
+	cursor: pointer;
+	transition:
+		border-color 0.15s ease,
+		box-shadow 0.15s ease;
+}
+
+.permission-option:hover {
+	border-color: #cbd5e1;
+}
+
+.permission-option:has(input:checked) {
+	border-color: var(--primary);
+	box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+}
+
+.permission-option input {
+	width: 16px;
+	height: 16px;
+	margin-top: 2px;
+	flex: 0 0 auto;
+	accent-color: var(--primary);
+}
+
+.permission-copy {
+	display: grid;
+	gap: 3px;
+	min-width: 0;
+}
+
+.permission-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+}
+
+.permission-head strong {
+	font-size: 13px;
+}
+
+.permission-code {
+	font-size: 10.5px;
+	color: var(--muted);
+}
+
+.permission-desc {
+	font-size: 12px;
+	line-height: 1.5;
+	color: var(--muted);
+}
+
+.permission-tags {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 5px;
+	max-width: 300px;
+}
+
+@media (max-width: 760px) {
+	.permission-grid {
+		grid-template-columns: 1fr;
+	}
+
+	.rbac-form-card {
+		margin-bottom: 14px;
+	}
+}
+
+@media (max-width: 720px) {
+	.channel-grid {
+		grid-template-columns: 1fr;
+	}
+
+	.settings-summary {
+		grid-template-columns: 1fr;
+	}
+
+	.settings-test {
+		flex-direction: column;
+		align-items: flex-start;
+	}
+}

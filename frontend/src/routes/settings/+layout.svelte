@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import '#lib/styles/settings.css';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();

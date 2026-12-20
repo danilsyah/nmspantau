@@ -1,6 +1,4 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
-	import { refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import SubscriberTrendChart from '#lib/components/SubscriberTrendChart.svelte';
 	import TablePagination from '#lib/components/TablePagination.svelte';
@@ -11,16 +9,13 @@
 		formatDurationSeconds,
 		formatShortDateTime
 	} from '#lib/format';
+	import { createLiveRefresh } from '#lib/liveRefresh.svelte';
 	import type { SubscriberRange, SubscriberService, SubscriberSession } from '#lib/types';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
 
-	const REFRESH_SECONDS = 30;
-	let secondsLeft = $state(REFRESH_SECONDS);
-	let paused = $state(false);
-	let refreshing = $state(false);
-	let lastUpdated = $state<string | null>(null);
+	const live = createLiveRefresh(30);
 
 	let search = $state('');
 	let serviceFilter = $state<'all' | SubscriberService>('all');
@@ -28,46 +23,6 @@
 	let sortDir = $state<'asc' | 'desc'>('asc');
 	let page = $state(1);
 	let pageSize = $state(25);
-
-	const timeFormatter = new Intl.DateTimeFormat('id-ID', {
-		hour: '2-digit',
-		minute: '2-digit',
-		second: '2-digit',
-		hour12: false,
-		timeZone: 'Asia/Jakarta'
-	});
-
-	async function refreshNow() {
-		if (refreshing) return;
-		refreshing = true;
-		try {
-			await refreshAll();
-			lastUpdated = timeFormatter.format(new Date());
-		} catch (err) {
-			console.error('Gagal memperbarui pelanggan aktif:', err);
-		} finally {
-			secondsLeft = REFRESH_SECONDS;
-			refreshing = false;
-		}
-	}
-
-	onMount(() => {
-		const timer = setInterval(() => {
-			if (paused || document.hidden) return;
-			secondsLeft -= 1;
-			if (secondsLeft <= 0) void refreshNow();
-		}, 1000);
-
-		const onVisibilityChange = () => {
-			if (!document.hidden && !paused) void refreshNow();
-		};
-		document.addEventListener('visibilitychange', onVisibilityChange);
-
-		return () => {
-			clearInterval(timer);
-			document.removeEventListener('visibilitychange', onVisibilityChange);
-		};
-	});
 
 	const snapshot = $derived(data.snapshot);
 	const summary = $derived(
@@ -217,14 +172,14 @@
 {/each}
 
 <div class="live-bar">
-	<span class="live-status" class:paused>
+	<span class="live-status" class:paused={live.paused}>
 		<span class="live-dot" aria-hidden="true"></span>
 		Live
 	</span>
 	<span class="live-hint">
-		Snapshot sesi aktif diperbarui collector tiap {REFRESH_SECONDS} detik · grafik tren
+		Snapshot sesi aktif diperbarui collector tiap {live.intervalSeconds} detik · grafik tren
 		<strong>{rangeLabel(data.range).toLowerCase()} terakhir</strong>.
-		{#if lastUpdated}Terakhir {lastUpdated} WIB.{/if}
+		{#if live.lastUpdated}Terakhir {live.lastUpdated} WIB.{/if}
 	</span>
 	<div class="range-tabs" role="navigation" aria-label="Pilih rentang grafik pelanggan aktif">
 		{#each ranges as option (option.value)}
@@ -236,12 +191,12 @@
 			</a>
 		{/each}
 	</div>
-	<span class="live-countdown">{paused ? 'Dijeda' : `${secondsLeft}s`}</span>
-	<button class="btn small" type="button" onclick={() => (paused = !paused)}>
-		{paused ? 'Lanjutkan' : 'Jeda'}
+	<span class="live-countdown">{live.paused ? 'Dijeda' : `${live.secondsLeft}s`}</span>
+	<button class="btn small" type="button" onclick={live.togglePause}>
+		{live.paused ? 'Lanjutkan' : 'Jeda'}
 	</button>
-	<button class="btn small" type="button" onclick={refreshNow} disabled={refreshing}>
-		{refreshing ? 'Memuat…' : 'Refresh'}
+	<button class="btn small" type="button" onclick={live.refreshNow} disabled={live.refreshing}>
+		{live.refreshing ? 'Memuat…' : 'Refresh'}
 	</button>
 </div>
 

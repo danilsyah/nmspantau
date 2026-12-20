@@ -1,3 +1,12 @@
+<script lang="ts" module>
+	const axisClockFormatter = new Intl.DateTimeFormat('id-ID', {
+		hour: '2-digit',
+		minute: '2-digit',
+		hour12: false,
+		timeZone: 'Asia/Jakarta'
+	});
+</script>
+
 <script lang="ts">
 	import type { SubscriberRange, SubscriberTrendPoint } from '#lib/types';
 
@@ -117,12 +126,7 @@
 	function formatClock(ts: number): string {
 		const date = new Date(ts);
 		if (Number.isNaN(date.getTime())) return '';
-		return new Intl.DateTimeFormat('id-ID', {
-			hour: '2-digit',
-			minute: '2-digit',
-			hour12: false,
-			timeZone: 'Asia/Jakarta'
-		}).format(date);
+		return axisClockFormatter.format(date);
 	}
 </script>
 

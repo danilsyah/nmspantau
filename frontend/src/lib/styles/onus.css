@@ -1,0 +1,123 @@
+/* ---------- OLT ONU monitoring (route-scoped) ---------- */
+
+.olt-filter-bar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
+}
+
+.onu-banner-wrap {
+	padding: 14px 22px 0;
+}
+
+.onu-banner-wrap .banner {
+	margin-bottom: 0;
+}
+
+.onu-stats {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	gap: 12px;
+	padding: 16px 22px;
+	border-bottom: 1px solid var(--border);
+	background: #fcfdff;
+}
+
+.onu-stat {
+	padding: 12px 14px;
+	border: 1px solid var(--border);
+	border-radius: 12px;
+	background: var(--surface);
+}
+
+.onu-stat span {
+	display: block;
+	font-size: 11px;
+	font-weight: 700;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: var(--muted);
+}
+
+.onu-stat strong {
+	display: block;
+	margin-top: 4px;
+	font-size: 22px;
+	line-height: 1.15;
+}
+
+.onu-stat.online strong {
+	color: var(--success);
+}
+
+.onu-stat.offline strong {
+	color: var(--danger);
+}
+
+.onu-stat.warn strong {
+	color: var(--warning);
+}
+
+.onu-table {
+	min-width: 0;
+}
+
+.onu-name-cell {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 10px;
+}
+
+.onu-display-name {
+	display: block;
+	max-width: 190px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	font-weight: 600;
+	white-space: nowrap;
+}
+
+.small-link {
+	font-size: 12px;
+	white-space: nowrap;
+}
+
+.alias-form {
+	display: flex;
+	flex-wrap: nowrap;
+	align-items: center;
+	gap: 6px;
+}
+
+.alias-form input[type='text'] {
+	min-width: 170px;
+	padding: 6px 10px;
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	font-size: 13px;
+}
+
+.onu-power {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.duration-up {
+	color: var(--success);
+	font-weight: 600;
+}
+
+.duration-down {
+	color: var(--danger);
+	font-weight: 600;
+}
+
+@media (max-width: 720px) {
+	.onu-stats {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		padding: 14px 16px;
+	}
+}

@@ -1,11 +1,10 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
-	import { refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import type { PageData } from './$types';
 	import TablePagination from '#lib/components/TablePagination.svelte';
 	import TrafficChart from '#lib/components/TrafficChart.svelte';
 	import { formatBps, formatDateTime, formatLatency, formatPercent } from '#lib/format';
+	import { createLiveRefresh } from '#lib/liveRefresh.svelte';
 	import { pingStatusLabel, statusLabel, typeLabel, type PingDeviceTargetHealth } from '#lib/types';
 
 	type PingGroup = {
@@ -17,49 +16,7 @@
 
 	let { data }: { data: PageData } = $props();
 
-	const REFRESH_SECONDS = 30;
-	let secondsLeft = $state(REFRESH_SECONDS);
-	let paused = $state(false);
-	let refreshing = $state(false);
-	let lastUpdated = $state<string | null>(null);
-
-	const timeFormatter = new Intl.DateTimeFormat('id-ID', {
-		hour: '2-digit',
-		minute: '2-digit',
-		second: '2-digit',
-		hour12: false,
-		timeZone: 'Asia/Jakarta'
-	});
-
-	async function refreshNow() {
-		if (refreshing) return;
-		refreshing = true;
-		try {
-			await refreshAll();
-			lastUpdated = timeFormatter.format(new Date());
-			secondsLeft = REFRESH_SECONDS;
-		} finally {
-			refreshing = false;
-		}
-	}
-
-	onMount(() => {
-		const timer = setInterval(() => {
-			if (paused || document.hidden) return;
-			secondsLeft -= 1;
-			if (secondsLeft <= 0) void refreshNow();
-		}, 1000);
-
-		const onVisibilityChange = () => {
-			if (!document.hidden && !paused) void refreshNow();
-		};
-		document.addEventListener('visibilitychange', onVisibilityChange);
-
-		return () => {
-			clearInterval(timer);
-			document.removeEventListener('visibilitychange', onVisibilityChange);
-		};
-	});
+	const live = createLiveRefresh(30);
 
 	const devices = $derived(data.devices);
 	const traffic = $derived(data.traffic);
@@ -93,16 +50,22 @@
 		traffic.reduce((peak, point) => Math.max(peak, point.rxBps, point.txBps), 0)
 	);
 	const pingGroups = $derived.by(() => {
+		const ipById: Record<number, string> = {};
+		for (const d of devices) {
+			ipById[d.id] = d.ipAddress;
+		}
+		const groupById: Record<number, PingGroup> = {};
 		const groups: PingGroup[] = [];
 		for (const target of pingHealth) {
-			let group = groups.find((item) => item.deviceId === target.deviceId);
+			let group = groupById[target.deviceId];
 			if (!group) {
 				group = {
 					deviceId: target.deviceId,
 					deviceName: target.deviceName,
-					deviceIp: devices.find((device) => device.id === target.deviceId)?.ipAddress ?? '',
+					deviceIp: ipById[target.deviceId] ?? '',
 					targets: []
 				};
+				groupById[target.deviceId] = group;
 				groups.push(group);
 			}
 			group.targets.push(target);
@@ -176,20 +139,20 @@
 {/if}
 
 <div class="live-bar">
-	<span class="live-status" class:paused>
+	<span class="live-status" class:paused={live.paused}>
 		<span class="live-dot" aria-hidden="true"></span>
 		Live
 	</span>
 	<span class="live-hint">
-		Trafik & latency diperbarui otomatis setiap {REFRESH_SECONDS} detik tanpa refresh browser.
-		{#if lastUpdated}Terakhir {lastUpdated} WIB.{/if}
+		Trafik & latency diperbarui otomatis setiap {live.intervalSeconds} detik tanpa refresh browser.
+		{#if live.lastUpdated}Terakhir {live.lastUpdated} WIB.{/if}
 	</span>
-	<span class="live-countdown">{paused ? 'Dijeda' : `${secondsLeft}s`}</span>
-	<button class="btn small" type="button" onclick={refreshNow} disabled={refreshing}>
-		{refreshing ? 'Memuat…' : 'Refresh sekarang'}
+	<span class="live-countdown">{live.paused ? 'Dijeda' : `${live.secondsLeft}s`}</span>
+	<button class="btn small" type="button" onclick={live.refreshNow} disabled={live.refreshing}>
+		{live.refreshing ? 'Memuat…' : 'Refresh sekarang'}
 	</button>
-	<button class="btn small ghost" type="button" onclick={() => (paused = !paused)}>
-		{paused ? 'Lanjutkan' : 'Jeda'}
+	<button class="btn small ghost" type="button" onclick={live.togglePause}>
+		{live.paused ? 'Lanjutkan' : 'Jeda'}
 	</button>
 </div>
 

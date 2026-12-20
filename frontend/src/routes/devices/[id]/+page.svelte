@@ -32,9 +32,12 @@
 	let pingPageSize = $state(10);
 
 	const recentPings = $derived.by(() => {
+		const seen: Record<string, boolean> = {};
 		const latest: typeof data.pingChecks = [];
-		for (const check of [...data.pingChecks].reverse()) {
-			if (!latest.some((item) => item.targetKey === check.targetKey)) {
+		for (let i = data.pingChecks.length - 1; i >= 0; i--) {
+			const check = data.pingChecks[i];
+			if (!seen[check.targetKey]) {
+				seen[check.targetKey] = true;
 				latest.push(check);
 			}
 		}

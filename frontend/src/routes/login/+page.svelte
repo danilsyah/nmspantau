@@ -1,4 +1,5 @@
 <script lang="ts">
+	import '#lib/styles/login.css';
 	import type { ActionData, PageData } from './$types';
 
 	let { data, form }: { data: PageData; form: ActionData } = $props();

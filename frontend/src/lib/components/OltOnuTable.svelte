@@ -2,6 +2,7 @@
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { SvelteSet } from 'svelte/reactivity';
+	import '#lib/styles/onus.css';
 	import TablePagination from '#lib/components/TablePagination.svelte';
 	import {
 		formatDateTime,

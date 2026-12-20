@@ -1,9 +1,8 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
-	import { refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import TablePagination from '#lib/components/TablePagination.svelte';
 	import { formatDateTime, formatShortDateTime } from '#lib/format';
+	import { createLiveRefresh } from '#lib/liveRefresh.svelte';
 	import {
 		alertSourceLabel,
 		alertStatusLabel,
@@ -14,59 +13,13 @@
 
 	let { data }: { data: PageData } = $props();
 
-	const REFRESH_SECONDS = 30;
-	let secondsLeft = $state(REFRESH_SECONDS);
-	let paused = $state(false);
-	let refreshing = $state(false);
-	let lastUpdated = $state<string | null>(null);
+	const live = createLiveRefresh(30);
 
 	let search = $state('');
 	let sourceFilter = $state<'all' | AlertSource>('all');
 	let statusFilter = $state<'all' | AlertStatus>('all');
 	let page = $state(1);
 	let pageSize = $state(20);
-
-	const timeFormatter = new Intl.DateTimeFormat('id-ID', {
-		hour: '2-digit',
-		minute: '2-digit',
-		second: '2-digit',
-		hour12: false,
-		timeZone: 'Asia/Jakarta'
-	});
-
-	async function refreshNow() {
-		if (refreshing) return;
-		refreshing = true;
-		try {
-			await refreshAll();
-			lastUpdated = timeFormatter.format(new Date());
-		} catch (err) {
-			console.error('Gagal memperbarui notifikasi:', err);
-		} finally {
-			// Reset the countdown even on failure so a short outage does not
-			// turn the timer into a retry loop.
-			secondsLeft = REFRESH_SECONDS;
-			refreshing = false;
-		}
-	}
-
-	onMount(() => {
-		const timer = setInterval(() => {
-			if (paused || document.hidden) return;
-			secondsLeft -= 1;
-			if (secondsLeft <= 0) void refreshNow();
-		}, 1000);
-
-		const onVisibilityChange = () => {
-			if (!document.hidden && !paused) void refreshNow();
-		};
-		document.addEventListener('visibilitychange', onVisibilityChange);
-
-		return () => {
-			clearInterval(timer);
-			document.removeEventListener('visibilitychange', onVisibilityChange);
-		};
-	});
 
 	const alerts = $derived(data.alerts);
 	const counts = $derived({
@@ -162,20 +115,20 @@
 {/if}
 
 <div class="live-bar">
-	<span class="live-status" class:paused>
+	<span class="live-status" class:paused={live.paused}>
 		<span class="live-dot" aria-hidden="true"></span>
 		Live
 	</span>
 	<span class="live-hint">
-		Notifikasi ONU dan interface diperbarui otomatis setiap {REFRESH_SECONDS} detik.
-		{#if lastUpdated}Terakhir {lastUpdated} WIB.{/if}
+		Notifikasi ONU dan interface diperbarui otomatis setiap {live.intervalSeconds} detik.
+		{#if live.lastUpdated}Terakhir {live.lastUpdated} WIB.{/if}
 	</span>
-	<span class="live-countdown">{paused ? 'Dijeda' : `${secondsLeft}s`}</span>
-	<button class="btn small" type="button" onclick={() => (paused = !paused)}>
-		{paused ? 'Lanjutkan' : 'Jeda'}
+	<span class="live-countdown">{live.paused ? 'Dijeda' : `${live.secondsLeft}s`}</span>
+	<button class="btn small" type="button" onclick={live.togglePause}>
+		{live.paused ? 'Lanjutkan' : 'Jeda'}
 	</button>
-	<button class="btn small" type="button" onclick={refreshNow} disabled={refreshing}>
-		{refreshing ? 'Memuat…' : 'Refresh sekarang'}
+	<button class="btn small" type="button" onclick={live.refreshNow} disabled={live.refreshing}>
+		{live.refreshing ? 'Memuat…' : 'Refresh sekarang'}
 	</button>
 </div>
 

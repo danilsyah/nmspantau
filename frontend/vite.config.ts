@@ -12,7 +12,10 @@ export default defineConfig({
 			},
 
 			// adapter-node produces a standalone Node server used by the Docker image.
-			adapter: adapter()
+			adapter: adapter(),
+			// Inline small CSS chunks (< 32 KiB) into <head> to eliminate render-blocking
+			// stylesheet round-trips on initial paint (FCP/LCP).
+			inlineStyleThreshold: 32768
 		})
 	]
 });

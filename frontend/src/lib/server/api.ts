@@ -467,12 +467,40 @@ export async function login(email: string, password: string): Promise<LoginResul
 	return payload.data;
 }
 
+const SESSION_CACHE_TTL_MS = 10_000;
+const MAX_SESSION_CACHE_ENTRIES = 500;
+const sessionCache = new Map<string, { value: SessionInfo; expiresAt: number }>();
+
+function clearSessionCache(): void {
+	sessionCache.clear();
+}
+
 export async function getSession(token: string): Promise<SessionInfo> {
+	const now = Date.now();
+	const cached = sessionCache.get(token);
+	if (cached && now < cached.expiresAt) {
+		return cached.value;
+	}
+	if (cached) {
+		sessionCache.delete(token);
+	}
+
 	const payload = await request<{ data: SessionInfo }>('/api/v1/auth/me', undefined, token);
+	if (sessionCache.size >= MAX_SESSION_CACHE_ENTRIES) {
+		const oldestKey = sessionCache.keys().next().value;
+		if (oldestKey !== undefined) {
+			sessionCache.delete(oldestKey);
+		}
+	}
+	sessionCache.set(token, {
+		value: payload.data,
+		expiresAt: now + SESSION_CACHE_TTL_MS
+	});
 	return payload.data;
 }
 
 export async function logout(token: string): Promise<void> {
+	sessionCache.delete(token);
 	await request<void>('/api/v1/auth/logout', { method: 'POST' }, token);
 }
 
@@ -494,11 +522,13 @@ export async function updateUser(id: number, input: UserInput): Promise<AuthUser
 		method: 'PUT',
 		body: JSON.stringify(input)
 	});
+	clearSessionCache();
 	return payload.data;
 }
 
 export async function deleteUser(id: number): Promise<void> {
 	await request<void>(`/api/v1/users/${id}`, { method: 'DELETE' });
+	clearSessionCache();
 }
 
 export async function listRoles(): Promise<Role[]> {
@@ -524,9 +554,11 @@ export async function updateRole(id: number, input: RoleInput): Promise<Role> {
 		method: 'PUT',
 		body: JSON.stringify(input)
 	});
+	clearSessionCache();
 	return payload.data;
 }
 
 export async function deleteRole(id: number): Promise<void> {
 	await request<void>(`/api/v1/roles/${id}`, { method: 'DELETE' });
+	clearSessionCache();
 }
