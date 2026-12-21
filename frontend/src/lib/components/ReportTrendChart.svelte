@@ -10,6 +10,11 @@
 		metric?: ReportChartMetric;
 	} = $props();
 
+	const uid = $props.id();
+	const gradRxId = `${uid}-rx`;
+	const gradTxId = `${uid}-tx`;
+	const gradBarId = `${uid}-bar`;
+
 	let hoverIndex = $state<number | null>(null);
 
 	$effect(() => {
@@ -306,15 +311,15 @@
 				aria-label="Grafik tren laporan NOC"
 			>
 				<defs>
-					<linearGradient id="rep-grad-rx" x1="0" y1="0" x2="0" y2="1">
+					<linearGradient id={gradRxId} x1="0" y1="0" x2="0" y2="1">
 						<stop offset="0%" stop-color="#10b981" stop-opacity="0.26" />
 						<stop offset="100%" stop-color="#10b981" stop-opacity="0.01" />
 					</linearGradient>
-					<linearGradient id="rep-grad-tx" x1="0" y1="0" x2="0" y2="1">
+					<linearGradient id={gradTxId} x1="0" y1="0" x2="0" y2="1">
 						<stop offset="0%" stop-color="#2563eb" stop-opacity="0.22" />
 						<stop offset="100%" stop-color="#2563eb" stop-opacity="0.01" />
 					</linearGradient>
-					<linearGradient id="rep-grad-bar" x1="0" y1="0" x2="0" y2="1">
+					<linearGradient id={gradBarId} x1="0" y1="0" x2="0" y2="1">
 						<stop offset="0%" stop-color="#f87171" />
 						<stop offset="100%" stop-color="#dc2626" />
 					</linearGradient>
@@ -368,7 +373,7 @@
 							width={barWidth}
 							height={item.incidents > 0 ? Math.max(h, 3) : 0}
 							rx="6"
-							fill="url(#rep-grad-bar)"
+							fill={`url(#${gradBarId})`}
 							opacity={hoverIndex === null || isActive ? 0.95 : 0.45}
 						/>
 						{#if series.length <= 16 && item.incidents > 0}
@@ -383,8 +388,8 @@
 						{/if}
 					{/each}
 				{:else if metric === 'subscribers'}
-					<path d={buildAreaPath((it) => it.maxPppoe)} fill="url(#rep-grad-tx)" />
-					<path d={buildAreaPath((it) => it.maxHotspot)} fill="url(#rep-grad-rx)" />
+					<path d={buildAreaPath((it) => it.maxPppoe)} fill={`url(#${gradTxId})`} />
+					<path d={buildAreaPath((it) => it.maxHotspot)} fill={`url(#${gradRxId})`} />
 					<path d={buildLinePath((it) => it.maxHotspot)} class="rep-line rx" />
 					<path d={buildLinePath((it) => it.maxPppoe)} class="rep-line tx" />
 					{#if showNodes}
@@ -405,7 +410,7 @@
 						{/each}
 					{/if}
 				{:else if metric === 'latency'}
-					<path d={buildAreaPath((it) => it.avgLatencyMs)} fill="url(#rep-grad-tx)" />
+					<path d={buildAreaPath((it) => it.avgLatencyMs)} fill={`url(#${gradTxId})`} />
 					<path d={buildLinePath((it) => it.avgLatencyMs)} class="rep-line tx" />
 					{#if showNodes}
 						{#each series as item, i (item.bucket)}
@@ -421,8 +426,8 @@
 						{/each}
 					{/if}
 				{:else}
-					<path d={buildAreaPath((it) => it.avgRxBps)} fill="url(#rep-grad-rx)" />
-					<path d={buildAreaPath((it) => it.avgTxBps)} fill="url(#rep-grad-tx)" />
+					<path d={buildAreaPath((it) => it.avgRxBps)} fill={`url(#${gradRxId})`} />
+					<path d={buildAreaPath((it) => it.avgTxBps)} fill={`url(#${gradTxId})`} />
 					<path d={buildLinePath((it) => it.avgTxBps)} class="rep-line tx" />
 					<path d={buildLinePath((it) => it.avgRxBps)} class="rep-line rx" />
 					{#if showNodes}
