@@ -111,3 +111,27 @@ func TestStabilityScorePopulationAndInfraWeighting(t *testing.T) {
 			infraHit.Breakdown.Stability, prodLike.Breakdown.Stability)
 	}
 }
+
+func TestPhysicalInterfaceFilterAndNaturalSort(t *testing.T) {
+	physical := []string{"ether1-isp", "ether10", "ether2-distribusi", "sfp-sfpplus1", "epon 0/1/1", "ge 0/0/1", "xge 0/0/2"}
+	for _, name := range physical {
+		if !IsPhysicalInterfaceName(name) {
+			t.Fatalf("expected %q to be classified as physical", name)
+		}
+	}
+	virtual := []string{"bridge-dist", "vlan101-HOTSPOT", "TOPSETTING-VPN", "<pppoe-pelanggan1>", "pppoe-out1", "lo", "wg0"}
+	for _, name := range virtual {
+		if IsPhysicalInterfaceName(name) {
+			t.Fatalf("expected %q to be excluded as non-physical", name)
+		}
+	}
+
+	unsorted := []string{"ether10", "ether2", "ether1-isp", "sfp-sfpplus2", "sfp-sfpplus1"}
+	NaturalSortStrings(unsorted)
+	want := []string{"ether1-isp", "ether2", "ether10", "sfp-sfpplus1", "sfp-sfpplus2"}
+	for i := range want {
+		if unsorted[i] != want[i] {
+			t.Fatalf("natural sort mismatch at %d: got %v, want %v", i, unsorted, want)
+		}
+	}
+}

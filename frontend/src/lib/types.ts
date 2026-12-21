@@ -667,6 +667,8 @@ export interface NOCReport {
 	period: ReportPeriod;
 	deviceId: number;
 	deviceName: string;
+	interfaceName?: string;
+	availableInterfaces?: string[];
 	health: ReportHealth;
 	internet: ReportInternetQuality;
 	subscribers: ReportSubscriberQuality;

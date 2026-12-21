@@ -54,6 +54,17 @@ func parseNOCReportFilter(c *gin.Context) (nocreport.Filter, map[string]string) 
 			filter.DeviceID = id
 		}
 	}
+	if filter.DeviceID > 0 {
+		iface := strings.TrimSpace(c.Query("interfaceName"))
+		if iface == "" {
+			iface = strings.TrimSpace(c.Query("iface"))
+		}
+		if len(iface) > 128 {
+			fields["interfaceName"] = "Nama interface maksimal 128 karakter."
+		} else {
+			filter.InterfaceName = iface
+		}
+	}
 
 	if len(fields) == 0 {
 		if _, err := nocreport.ResolvePeriod(filter, time.Now().UTC()); err != nil {

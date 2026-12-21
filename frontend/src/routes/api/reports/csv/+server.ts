@@ -9,8 +9,17 @@ export const GET: RequestHandler = async ({ url }) => {
 	const year = Number(url.searchParams.get('year')) || undefined;
 	const month = Number(url.searchParams.get('month')) || undefined;
 	const deviceId = Number(url.searchParams.get('deviceId')) || undefined;
+	const interfaceName = (url.searchParams.get('interfaceName') ?? '').trim() || undefined;
 
-	const upstream = await fetchNOCReportCSV({ mode, from, to, year, month, deviceId });
+	const upstream = await fetchNOCReportCSV({
+		mode,
+		from,
+		to,
+		year,
+		month,
+		deviceId,
+		interfaceName
+	});
 	const body = await upstream.arrayBuffer();
 
 	return new Response(body, {

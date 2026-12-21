@@ -577,6 +577,7 @@ export interface NOCReportQuery {
 	year?: number;
 	month?: number;
 	deviceId?: number;
+	interfaceName?: string;
 }
 
 function buildReportSearchParams(query: NOCReportQuery): string {
@@ -587,6 +588,9 @@ function buildReportSearchParams(query: NOCReportQuery): string {
 	if (query.year) params.set('year', String(query.year));
 	if (query.month) params.set('month', String(query.month));
 	if (query.deviceId && query.deviceId > 0) params.set('deviceId', String(query.deviceId));
+	if (query.deviceId && query.deviceId > 0 && query.interfaceName) {
+		params.set('interfaceName', query.interfaceName);
+	}
 	const str = params.toString();
 	return str ? `?${str}` : '';
 }

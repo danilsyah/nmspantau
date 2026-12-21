@@ -4,12 +4,63 @@ import {
 	ApiError,
 	getNOCReport,
 	listDevices,
+	listInterfaces,
 	sendNOCReportSummary,
 	type NOCReportQuery
 } from '#lib/server/api';
-import type { Device, NOCReport, ReportMode } from '#lib/types';
+import type { Device, InterfaceInfo, NOCReport, ReportMode } from '#lib/types';
 
 const VALID_MODES: ReportMode[] = ['range', 'monthly', 'yearly'];
+
+const EXCLUDED_IFACE_PREFIXES = [
+	'<pppoe-',
+	'pppoe-',
+	'vlan',
+	'bridge',
+	'ovpn',
+	'l2tp',
+	'pptp',
+	'sstp',
+	'wg',
+	'wireguard',
+	'eoip',
+	'gre',
+	'ipip',
+	'lo',
+	'loopback',
+	'bond',
+	'vrrp',
+	'docker',
+	'veth'
+];
+
+const PHYSICAL_IFACE_PREFIXES = [
+	'ether',
+	'sfp',
+	'qsfp',
+	'combo',
+	'ge',
+	'xge',
+	'gpon',
+	'epon',
+	'pon',
+	'eth',
+	'wlan',
+	'wifi',
+	'gigabit',
+	'fastethernet',
+	'tengig',
+	'port'
+];
+
+function isPhysicalInterface(name: string): boolean {
+	const s = name.trim().toLowerCase();
+	if (!s || s.includes('vpn')) return false;
+	if (EXCLUDED_IFACE_PREFIXES.some((p) => s.startsWith(p))) return false;
+	return PHYSICAL_IFACE_PREFIXES.some((p) => s.startsWith(p));
+}
+
+const naturalCollator = new Intl.Collator('id', { numeric: true, sensitivity: 'base' });
 
 function parseQuery(params: URLSearchParams): NOCReportQuery {
 	const rawMode = params.get('mode') ?? 'monthly';
@@ -38,6 +89,10 @@ function parseQuery(params: URLSearchParams): NOCReportQuery {
 	const rawDevice = params.get('deviceId') ?? '0';
 	if (/^\d+$/.test(rawDevice) && Number(rawDevice) > 0) {
 		query.deviceId = Number(rawDevice);
+		const rawIface = (params.get('interfaceName') ?? '').trim();
+		if (rawIface) {
+			query.interfaceName = rawIface;
+		}
 	}
 	return query;
 }
@@ -46,15 +101,43 @@ export const load: PageServerLoad = async ({ url }) => {
 	const query = parseQuery(url.searchParams);
 	let report: NOCReport | null = null;
 	let devices: Device[] = [];
+	const interfacesByDevice: Record<string, string[]> = {};
 	let apiError: string | null = null;
 
 	try {
-		const [rep, devRows] = await Promise.all([
+		const [rep, devRows, ifaceRows] = await Promise.all([
 			getNOCReport(query),
-			listDevices().catch(() => [] as Device[])
+			listDevices().catch(() => [] as Device[]),
+			listInterfaces().catch(() => [] as InterfaceInfo[])
 		]);
 		report = rep;
 		devices = devRows;
+
+		const sets = new Map<number, Set<string>>();
+		for (const item of ifaceRows) {
+			if (!isPhysicalInterface(item.name)) continue;
+			let set = sets.get(item.deviceId);
+			if (!set) {
+				set = new Set<string>();
+				sets.set(item.deviceId, set);
+			}
+			set.add(item.name);
+		}
+		if (rep.deviceId > 0 && rep.availableInterfaces?.length) {
+			let set = sets.get(rep.deviceId);
+			if (!set) {
+				set = new Set<string>();
+				sets.set(rep.deviceId, set);
+			}
+			for (const name of rep.availableInterfaces) {
+				set.add(name);
+			}
+		}
+		for (const [devId, set] of sets.entries()) {
+			interfacesByDevice[String(devId)] = Array.from(set).sort((a, b) =>
+				naturalCollator.compare(a, b)
+			);
+		}
 	} catch (err) {
 		console.error('Gagal memuat laporan NOC:', err);
 		apiError =
@@ -67,6 +150,7 @@ export const load: PageServerLoad = async ({ url }) => {
 		query,
 		report,
 		devices,
+		interfacesByDevice,
 		apiError
 	};
 };
@@ -83,13 +167,16 @@ export const actions: Actions = {
 		const mode: ReportMode = VALID_MODES.includes(rawMode as ReportMode)
 			? (rawMode as ReportMode)
 			: 'monthly';
+		const deviceId = Number(str(form, 'deviceId')) || undefined;
+		const interfaceName = deviceId ? str(form, 'interfaceName') || undefined : undefined;
 		const query: NOCReportQuery = {
 			mode,
 			from: str(form, 'from') || undefined,
 			to: str(form, 'to') || undefined,
 			year: Number(str(form, 'year')) || undefined,
 			month: Number(str(form, 'month')) || undefined,
-			deviceId: Number(str(form, 'deviceId')) || undefined
+			deviceId,
+			interfaceName
 		};
 
 		try {

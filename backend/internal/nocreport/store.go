@@ -138,12 +138,63 @@ func (s *MySQLStore) RefreshRollups(ctx context.Context, daysBack int) error {
 		return fmt.Errorf("refresh daily subscriber rollups: %w", err)
 	}
 
+	if _, err := s.db.ExecContext(ctx,
+		`INSERT INTO daily_interface_rollups (
+			day_date, device_id, interface_name, sample_count,
+			avg_rx_bps, max_rx_bps, avg_tx_bps, max_tx_bps
+		)
+		SELECT DATE(recorded_at + INTERVAL 7 HOUR) AS day_date,
+		       device_id,
+		       interface_name,
+		       COUNT(*) AS sample_count,
+		       CAST(AVG(COALESCE(rx_bps, 0)) AS UNSIGNED) AS avg_rx_bps,
+		       MAX(COALESCE(rx_bps, 0)) AS max_rx_bps,
+		       CAST(AVG(COALESCE(tx_bps, 0)) AS UNSIGNED) AS avg_tx_bps,
+		       MAX(COALESCE(tx_bps, 0)) AS max_tx_bps
+		FROM network_interface_metrics
+		WHERE recorded_at >= ?
+		  AND (
+		        LOWER(interface_name) LIKE 'ether%'
+		     OR LOWER(interface_name) LIKE 'sfp%'
+		     OR LOWER(interface_name) LIKE 'qsfp%'
+		     OR LOWER(interface_name) LIKE 'combo%'
+		     OR LOWER(interface_name) LIKE 'ge%'
+		     OR LOWER(interface_name) LIKE 'xge%'
+		     OR LOWER(interface_name) LIKE 'gpon%'
+		     OR LOWER(interface_name) LIKE 'epon%'
+		     OR LOWER(interface_name) LIKE 'pon%'
+		     OR LOWER(interface_name) LIKE 'eth%'
+		     OR LOWER(interface_name) LIKE 'wlan%'
+		     OR LOWER(interface_name) LIKE 'wifi%'
+		     OR LOWER(interface_name) LIKE 'gigabit%'
+		     OR LOWER(interface_name) LIKE 'fastethernet%'
+		     OR LOWER(interface_name) LIKE 'tengig%'
+		     OR LOWER(interface_name) LIKE 'port%'
+		      )
+		  AND LOWER(interface_name) NOT LIKE '<pppoe-%'
+		  AND LOWER(interface_name) NOT LIKE 'pppoe-%'
+		  AND LOWER(interface_name) NOT LIKE 'vlan%'
+		  AND LOWER(interface_name) NOT LIKE 'bridge%'
+		  AND LOWER(interface_name) NOT LIKE '%vpn%'
+		  AND LOWER(interface_name) NOT LIKE 'lo%'
+		GROUP BY DATE(recorded_at + INTERVAL 7 HOUR), device_id, interface_name
+		ON DUPLICATE KEY UPDATE
+		    sample_count = VALUES(sample_count),
+		    avg_rx_bps = VALUES(avg_rx_bps),
+		    max_rx_bps = VALUES(max_rx_bps),
+		    avg_tx_bps = VALUES(avg_tx_bps),
+		    max_tx_bps = VALUES(max_tx_bps)`,
+		startUTC,
+	); err != nil {
+		return fmt.Errorf("refresh daily interface rollups: %w", err)
+	}
+
 	return nil
 }
 
 func (s *MySQLStore) PruneRollupsBefore(ctx context.Context, cutoffDate time.Time) error {
 	cutoff := cutoffDate.In(jakarta).Format("2006-01-02")
-	for _, table := range []string{"daily_device_rollups", "daily_ping_rollups", "daily_subscriber_rollups"} {
+	for _, table := range []string{"daily_device_rollups", "daily_ping_rollups", "daily_subscriber_rollups", "daily_interface_rollups"} {
 		if _, err := s.db.ExecContext(ctx, `DELETE FROM `+table+` WHERE day_date < ?`, cutoff); err != nil {
 			return fmt.Errorf("prune %s: %w", table, err)
 		}
@@ -165,8 +216,15 @@ func (s *MySQLStore) Generate(ctx context.Context, filter Filter) (Report, error
 	}
 
 	deviceName := ""
+	interfaceName := strings.TrimSpace(filter.InterfaceName)
+	availableInterfaces := make([]string, 0)
 	if filter.DeviceID > 0 {
 		_ = s.db.QueryRowContext(ctx, `SELECT name FROM rtrwnet_devices WHERE id = ?`, filter.DeviceID).Scan(&deviceName)
+		if ifaces, lErr := s.loadPhysicalInterfaces(ctx, filter.DeviceID); lErr == nil {
+			availableInterfaces = ifaces
+		}
+	} else {
+		interfaceName = ""
 	}
 
 	seriesMap := make(map[string]*bucketAcc)
@@ -190,9 +248,17 @@ func (s *MySQLStore) Generate(ctx context.Context, filter Filter) (Report, error
 		}
 	}
 
-	internet, traffic, err := s.loadDeviceAndPingMetrics(ctx, period, filter.DeviceID, ensureBucket, markActiveDay)
+	internet, traffic, err := s.loadDeviceAndPingMetrics(ctx, period, filter.DeviceID, interfaceName, ensureBucket, markActiveDay)
 	if err != nil {
 		return Report{}, err
+	}
+
+	if filter.DeviceID > 0 && interfaceName != "" {
+		ifTraffic, err := s.loadInterfaceTraffic(ctx, period, filter.DeviceID, interfaceName, ensureBucket, markActiveDay)
+		if err != nil {
+			return Report{}, err
+		}
+		traffic = ifTraffic
 	}
 
 	sub, err := s.loadSubscriberAndONUMetrics(ctx, period, filter.DeviceID, ensureBucket)
@@ -214,17 +280,19 @@ func (s *MySQLStore) Generate(ctx context.Context, filter Filter) (Report, error
 	health := ComputeHealthScore(internet, sub, stab, stab.ActiveDays)
 
 	return Report{
-		Period:      period,
-		DeviceID:    filter.DeviceID,
-		DeviceName:  deviceName,
-		Health:      health,
-		Internet:    internet,
-		Subscribers: sub,
-		Stability:   stab,
-		Traffic:     traffic,
-		Tasks:       tasks,
-		Series:      series,
-		GeneratedAt: now,
+		Period:              period,
+		DeviceID:            filter.DeviceID,
+		DeviceName:          deviceName,
+		InterfaceName:       interfaceName,
+		AvailableInterfaces: availableInterfaces,
+		Health:              health,
+		Internet:            internet,
+		Subscribers:         sub,
+		Stability:           stab,
+		Traffic:             traffic,
+		Tasks:               tasks,
+		Series:              series,
+		GeneratedAt:         now,
 	}, nil
 }
 
@@ -253,6 +321,7 @@ func (s *MySQLStore) loadDeviceAndPingMetrics(
 	ctx context.Context,
 	period ResolvedPeriod,
 	deviceID int64,
+	interfaceName string,
 	ensureBucket func(string) *bucketAcc,
 	markActiveDay func(string),
 ) (InternetQuality, TrafficSummary, error) {
@@ -314,7 +383,7 @@ func (s *MySQLStore) loadDeviceAndPingMetrics(
 		acc.reachable += reachable
 		acc.devLatSum += latSum
 		acc.devLatSamples += latCnt
-		if dayRxAvg > 0 || dayTxAvg > 0 {
+		if interfaceName == "" && (dayRxAvg > 0 || dayTxAvg > 0) {
 			acc.rxSum += dayRxAvg
 			acc.rxDays++
 			acc.txSum += dayTxAvg
@@ -323,11 +392,13 @@ func (s *MySQLStore) loadDeviceAndPingMetrics(
 			txSum += dayTxAvg
 			trafficDays++
 		}
-		if dayRxMax > traffic.MaxRxBps {
-			traffic.MaxRxBps = dayRxMax
-		}
-		if dayTxMax > traffic.MaxTxBps {
-			traffic.MaxTxBps = dayTxMax
+		if interfaceName == "" {
+			if dayRxMax > traffic.MaxRxBps {
+				traffic.MaxRxBps = dayRxMax
+			}
+			if dayTxMax > traffic.MaxTxBps {
+				traffic.MaxTxBps = dayTxMax
+			}
 		}
 		totalSamples += samples
 		totalReachable += reachable
@@ -520,6 +591,103 @@ func (s *MySQLStore) loadDeviceAndPingMetrics(
 	}
 
 	return internet, traffic, nil
+}
+
+func (s *MySQLStore) loadPhysicalInterfaces(ctx context.Context, deviceID int64) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT DISTINCT interface_name FROM (
+			SELECT interface_name FROM network_interface_latest WHERE device_id = ?
+			UNION
+			SELECT interface_name FROM daily_interface_rollups WHERE device_id = ?
+		) all_ifaces`,
+		deviceID, deviceID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list physical interfaces for device %d: %w", deviceID, err)
+	}
+	defer rows.Close()
+
+	out := make([]string, 0)
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, fmt.Errorf("scan physical interface name: %w", err)
+		}
+		if IsPhysicalInterfaceName(name) {
+			out = append(out, name)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate physical interfaces: %w", err)
+	}
+	NaturalSortStrings(out)
+	return out, nil
+}
+
+func (s *MySQLStore) loadInterfaceTraffic(
+	ctx context.Context,
+	period ResolvedPeriod,
+	deviceID int64,
+	interfaceName string,
+	ensureBucket func(string) *bucketAcc,
+	markActiveDay func(string),
+) (TrafficSummary, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT DATE_FORMAT(day_date, '%Y-%m-%d'),
+		        avg_rx_bps, max_rx_bps, avg_tx_bps, max_tx_bps
+		 FROM daily_interface_rollups
+		 WHERE device_id = ? AND interface_name = ?
+		   AND day_date >= ? AND day_date <= ?
+		 ORDER BY day_date ASC`,
+		deviceID, interfaceName, period.FromDate, period.ToDate,
+	)
+	if err != nil {
+		return TrafficSummary{}, fmt.Errorf("query daily interface rollups: %w", err)
+	}
+	defer rows.Close()
+
+	var (
+		traffic TrafficSummary
+		rxSum   float64
+		txSum   float64
+		days    int
+	)
+	for rows.Next() {
+		var (
+			day          string
+			dayRxAvg     uint64
+			dayRxMax     uint64
+			dayTxAvg     uint64
+			dayTxMax     uint64
+		)
+		if err := rows.Scan(&day, &dayRxAvg, &dayRxMax, &dayTxAvg, &dayTxMax); err != nil {
+			return TrafficSummary{}, fmt.Errorf("scan daily interface rollup: %w", err)
+		}
+		markActiveDay(day)
+		acc := ensureBucket(day)
+		acc.rxSum += float64(dayRxAvg)
+		acc.rxDays++
+		acc.txSum += float64(dayTxAvg)
+		acc.txDays++
+
+		rxSum += float64(dayRxAvg)
+		txSum += float64(dayTxAvg)
+		days++
+		if dayRxMax > traffic.MaxRxBps {
+			traffic.MaxRxBps = dayRxMax
+		}
+		if dayTxMax > traffic.MaxTxBps {
+			traffic.MaxTxBps = dayTxMax
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return TrafficSummary{}, fmt.Errorf("iterate daily interface rollups: %w", err)
+	}
+	if days > 0 {
+		traffic.AvgRxBps = uint64(rxSum / float64(days))
+		traffic.AvgTxBps = uint64(txSum / float64(days))
+	}
+	return traffic, nil
 }
 
 func (s *MySQLStore) loadSubscriberAndONUMetrics(

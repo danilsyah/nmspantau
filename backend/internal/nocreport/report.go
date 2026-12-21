@@ -44,12 +44,13 @@ func (m Mode) Valid() bool {
 }
 
 type Filter struct {
-	Mode     Mode
-	From     string // YYYY-MM-DD (WIB)
-	To       string // YYYY-MM-DD (WIB)
-	Year     int
-	Month    int // 1..12
-	DeviceID int64
+	Mode          Mode
+	From          string // YYYY-MM-DD (WIB)
+	To            string // YYYY-MM-DD (WIB)
+	Year          int
+	Month         int // 1..12
+	DeviceID      int64
+	InterfaceName string
 }
 
 type ResolvedPeriod struct {
@@ -172,17 +173,19 @@ type TrendBucket struct {
 }
 
 type Report struct {
-	Period      ResolvedPeriod    `json:"period"`
-	DeviceID    int64             `json:"deviceId"`
-	DeviceName  string            `json:"deviceName"`
-	Health      HealthSummary     `json:"health"`
-	Internet    InternetQuality   `json:"internet"`
-	Subscribers SubscriberQuality `json:"subscribers"`
-	Stability   StabilitySummary  `json:"stability"`
-	Traffic     TrafficSummary    `json:"traffic"`
-	Tasks       TaskSummary       `json:"tasks"`
-	Series      []TrendBucket     `json:"series"`
-	GeneratedAt time.Time         `json:"generatedAt"`
+	Period              ResolvedPeriod    `json:"period"`
+	DeviceID            int64             `json:"deviceId"`
+	DeviceName          string            `json:"deviceName"`
+	InterfaceName       string            `json:"interfaceName"`
+	AvailableInterfaces []string          `json:"availableInterfaces"`
+	Health              HealthSummary     `json:"health"`
+	Internet            InternetQuality   `json:"internet"`
+	Subscribers         SubscriberQuality `json:"subscribers"`
+	Stability           StabilitySummary  `json:"stability"`
+	Traffic             TrafficSummary    `json:"traffic"`
+	Tasks               TaskSummary       `json:"tasks"`
+	Series              []TrendBucket     `json:"series"`
+	GeneratedAt         time.Time         `json:"generatedAt"`
 }
 
 // ResolvePeriod turns a user filter into concrete WIB date bounds and UTC timestamps.
@@ -387,6 +390,9 @@ func RenderCSV(r Report) ([]byte, error) {
 	scope := "Semua Perangkat"
 	if r.DeviceName != "" {
 		scope = r.DeviceName
+		if r.InterfaceName != "" {
+			scope += " · Interface: " + r.InterfaceName
+		}
 	}
 
 	rows := [][]string{
@@ -459,6 +465,9 @@ func BuildSummaryMessage(r Report, brand string, at time.Time) string {
 	scope := "Semua Perangkat"
 	if r.DeviceName != "" {
 		scope = r.DeviceName
+		if r.InterfaceName != "" {
+			scope += " (Interface: " + r.InterfaceName + ")"
+		}
 	}
 	local := at.In(jakarta)
 	ts := fmt.Sprintf("%02d %s %d %02d.%02d WIB", local.Day(), shortMonths[local.Month()-1], local.Year(), local.Hour(), local.Minute())
@@ -546,4 +555,75 @@ func sortTopUnstable(items []UnstableSubject, limit int) []UnstableSubject {
 		return items[:limit]
 	}
 	return items
+}
+
+// IsPhysicalInterfaceName returns true for physical router/switch/OLT ports
+// (ether, sfp, qsfp, ge, xge, epon, gpon, wlan, etc.) and excludes virtual
+// tunnels, VLANs, bridges, loopbacks, and PPPoE sessions.
+func IsPhysicalInterfaceName(name string) bool {
+	s := strings.ToLower(strings.TrimSpace(name))
+	if s == "" {
+		return false
+	}
+	excludedPrefixes := []string{
+		"<pppoe-", "pppoe-", "vlan", "bridge", "ovpn", "l2tp", "pptp",
+		"sstp", "wg", "wireguard", "eoip", "gre", "ipip", "lo", "loopback",
+		"bond", "vrrp", "docker", "veth",
+	}
+	for _, p := range excludedPrefixes {
+		if strings.HasPrefix(s, p) {
+			return false
+		}
+	}
+	if strings.Contains(s, "vpn") {
+		return false
+	}
+	physicalPrefixes := []string{
+		"ether", "sfp", "qsfp", "combo", "ge", "xge", "gpon", "epon",
+		"pon", "eth", "wlan", "wifi", "gigabit", "fastethernet", "tengig", "port",
+	}
+	for _, p := range physicalPrefixes {
+		if strings.HasPrefix(s, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// NaturalSortStrings sorts interface names so ether2 precedes ether10.
+func NaturalSortStrings(items []string) {
+	sort.Slice(items, func(i, j int) bool {
+		return naturalLess(items[i], items[j])
+	})
+}
+
+func naturalLess(a, b string) bool {
+	la, lb := strings.ToLower(a), strings.ToLower(b)
+	ia, ib := 0, 0
+	for ia < len(la) && ib < len(lb) {
+		ca, cb := la[ia], lb[ib]
+		if ca >= '0' && ca <= '9' && cb >= '0' && cb <= '9' {
+			ja := ia
+			for ja < len(la) && la[ja] >= '0' && la[ja] <= '9' {
+				ja++
+			}
+			jb := ib
+			for jb < len(lb) && lb[jb] >= '0' && lb[jb] <= '9' {
+				jb++
+			}
+			na, _ := strconv.Atoi(la[ia:ja])
+			nb, _ := strconv.Atoi(lb[ib:jb])
+			if na != nb {
+				return na < nb
+			}
+			ia, ib = ja, jb
+			continue
+		}
+		if ca != cb {
+			return ca < cb
+		}
+		ia++
+		ib++
+	}
+	return len(la) < len(lb)
 }

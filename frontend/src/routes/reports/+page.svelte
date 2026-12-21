@@ -21,9 +21,13 @@
 	let year = $derived(data.query.year ?? new Date().getFullYear());
 	let month = $derived(data.query.month ?? new Date().getMonth() + 1);
 	let deviceId = $derived(data.query.deviceId ? String(data.query.deviceId) : '');
+	let interfaceName = $derived(data.query.interfaceName ?? '');
 	let chartMetric = $state<'incidents' | 'subscribers' | 'latency' | 'traffic'>('incidents');
 
 	const report = $derived(data.report);
+	const physicalInterfaces = $derived(
+		deviceId ? (data.interfacesByDevice?.[deviceId] ?? []) : []
+	);
 	const currentYear = new Date().getFullYear();
 	const years = Array.from({ length: 5 }, (_, i) => currentYear - i);
 	const months = [
@@ -52,6 +56,9 @@
 			parts.push(`year=${year}`);
 		}
 		if (deviceId) parts.push(`deviceId=${encodeURIComponent(deviceId)}`);
+		if (deviceId && interfaceName) {
+			parts.push(`interfaceName=${encodeURIComponent(interfaceName)}`);
+		}
 		return `?${parts.join('&')}`;
 	}
 
@@ -81,6 +88,9 @@
 			<p>
 				Periode: <strong>{report.period.label}</strong> · Cakupan:
 				<strong>{report.deviceName || 'Semua Perangkat'}</strong>
+				{#if report.interfaceName}
+					· Interface: <strong>{report.interfaceName}</strong>
+				{/if}
 			</p>
 		</div>
 		<p>Dicetak: {formatDateTime(report.generatedAt)}</p>
@@ -108,6 +118,7 @@
 			<input type="hidden" name="year" value={year} />
 			<input type="hidden" name="month" value={month} />
 			<input type="hidden" name="deviceId" value={deviceId} />
+			<input type="hidden" name="interfaceName" value={deviceId ? interfaceName : ''} />
 			<button class="btn primary" type="submit">Kirim ke WA / Telegram</button>
 		</form>
 	</div>
@@ -179,11 +190,41 @@
 
 	<div class="report-filter-group">
 		<label for="rep-device">Perangkat</label>
-		<select id="rep-device" class="pon-select" name="deviceId" bind:value={deviceId}>
+		<select
+			id="rep-device"
+			class="pon-select"
+			name="deviceId"
+			bind:value={deviceId}
+			onchange={() => {
+				interfaceName = '';
+			}}
+		>
 			<option value="">Semua perangkat</option>
 			{#each data.devices as dev (dev.id)}
 				<option value={String(dev.id)}>{dev.name}</option>
 			{/each}
+		</select>
+	</div>
+
+	<div class="report-filter-group">
+		<label for="rep-iface">Interface Fisik</label>
+		<select
+			id="rep-iface"
+			class="pon-select"
+			name="interfaceName"
+			bind:value={interfaceName}
+			disabled={!deviceId || physicalInterfaces.length === 0}
+		>
+			{#if !deviceId}
+				<option value="">Pilih perangkat dahulu</option>
+			{:else if physicalInterfaces.length === 0}
+				<option value="">Belum ada interface fisik</option>
+			{:else}
+				<option value="">Semua interface fisik</option>
+				{#each physicalInterfaces as iface (iface)}
+					<option value={iface}>{iface}</option>
+				{/each}
+			{/if}
 		</select>
 	</div>
 
@@ -395,7 +436,14 @@
 			<div class="card-head">
 				<div>
 					<h2 class="card-title">Trafik Kapasitas &amp; Rekap Tugas NOC</h2>
-					<p class="card-subtitle">Throughput jaringan dan progres penyelesaian pekerjaan NOC.</p>
+					<p class="card-subtitle">
+						{#if report.interfaceName}
+							Throughput interface fisik <strong>{report.interfaceName}</strong> ({report.deviceName})
+							dan progres tugas NOC.
+						{:else}
+							Throughput agregat perangkat dan progres penyelesaian pekerjaan NOC.
+						{/if}
+					</p>
 				</div>
 				<a class="btn small ghost no-print" href={resolve('/tasks')}>Buka Tugas NOC</a>
 			</div>
