@@ -587,6 +587,7 @@ export interface ReportInternetQuality {
 	avgPacketLoss: number | null;
 	totalSamples: number;
 	totalPingChecks: number;
+	pingSources?: string[];
 	pingTargets: ReportPingTarget[];
 }
 
@@ -611,6 +612,7 @@ export interface ReportUnstableSubject {
 	subjectKey: string;
 	subjectName: string;
 	transitions: number;
+	peakDailyTransitions?: number;
 	offlineCount: number;
 	onlineCount: number;
 	severity: 'flapping' | 'intermittent' | 'unstable';
@@ -623,6 +625,12 @@ export interface ReportStability {
 	onlineEvents: number;
 	flappingSubjects: number;
 	intermittentSubjects: number;
+	activeDays?: number;
+	avgDailyFlapping?: number;
+	avgDailyIntermittent?: number;
+	avgDailyInfraFlapping?: number;
+	avgDailyInfraIntermittent?: number;
+	populationBase?: number;
 	topUnstable: ReportUnstableSubject[];
 }
 

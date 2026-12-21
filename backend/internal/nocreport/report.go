@@ -95,6 +95,7 @@ type InternetQuality struct {
 	AvgPacketLoss   *float64           `json:"avgPacketLoss"`
 	TotalSamples    int                `json:"totalSamples"`
 	TotalPingChecks int                `json:"totalPingChecks"`
+	PingSources     []string           `json:"pingSources"`
 	PingTargets     []PingTargetReport `json:"pingTargets"`
 }
 
@@ -113,25 +114,32 @@ type SubscriberQuality struct {
 }
 
 type UnstableSubject struct {
-	DeviceID     int64     `json:"deviceId"`
-	DeviceName   string    `json:"deviceName"`
-	Category     string    `json:"category"` // pppoe, onu, interface
-	SubjectKey   string    `json:"subjectKey"`
-	SubjectName  string    `json:"subjectName"`
-	Transitions  int       `json:"transitions"`
-	OfflineCount int       `json:"offlineCount"`
-	OnlineCount  int       `json:"onlineCount"`
-	Severity     string    `json:"severity"` // flapping, intermittent, unstable
-	LastEventAt  time.Time `json:"lastEventAt"`
+	DeviceID             int64     `json:"deviceId"`
+	DeviceName           string    `json:"deviceName"`
+	Category             string    `json:"category"` // pppoe, onu, interface
+	SubjectKey           string    `json:"subjectKey"`
+	SubjectName          string    `json:"subjectName"`
+	Transitions          int       `json:"transitions"`
+	PeakDailyTransitions int       `json:"peakDailyTransitions"`
+	OfflineCount         int       `json:"offlineCount"`
+	OnlineCount          int       `json:"onlineCount"`
+	Severity             string    `json:"severity"` // flapping, intermittent, unstable
+	LastEventAt          time.Time `json:"lastEventAt"`
 }
 
 type StabilitySummary struct {
-	TotalIncidents       int               `json:"totalIncidents"`
-	OfflineEvents        int               `json:"offlineEvents"`
-	OnlineEvents         int               `json:"onlineEvents"`
-	FlappingSubjects     int               `json:"flappingSubjects"`
-	IntermittentSubjects int               `json:"intermittentSubjects"`
-	TopUnstable          []UnstableSubject `json:"topUnstable"`
+	TotalIncidents            int               `json:"totalIncidents"`
+	OfflineEvents             int               `json:"offlineEvents"`
+	OnlineEvents              int               `json:"onlineEvents"`
+	FlappingSubjects          int               `json:"flappingSubjects"`
+	IntermittentSubjects      int               `json:"intermittentSubjects"`
+	ActiveDays                int               `json:"activeDays"`
+	AvgDailyFlapping          float64           `json:"avgDailyFlapping"`
+	AvgDailyIntermittent      float64           `json:"avgDailyIntermittent"`
+	AvgDailyInfraFlapping     float64           `json:"avgDailyInfraFlapping"`
+	AvgDailyInfraIntermittent float64           `json:"avgDailyInfraIntermittent"`
+	PopulationBase            int               `json:"populationBase"`
+	TopUnstable               []UnstableSubject `json:"topUnstable"`
 }
 
 type TrafficSummary struct {
@@ -295,14 +303,24 @@ func ComputeHealthScore(internet InternetQuality, sub SubscriberQuality, stab St
 	if daysCount < 1 {
 		daysCount = 1
 	}
-	// Penalize flapping (5 pts), intermittent (2 pts), and high daily incident rate
-	stabilityScore -= float64(stab.FlappingSubjects) * 5.0
-	stabilityScore -= float64(stab.IntermittentSubjects) * 2.0
-	incidentsPerDay := float64(stab.OfflineEvents) / float64(daysCount)
-	if incidentsPerDay > 5 {
-		stabilityScore -= (incidentsPerDay - 5.0) * 0.8
+	pop := float64(stab.PopulationBase)
+	if pop < 20 {
+		pop = math.Max(50.0, math.Round(sub.AvgPPPoE)+float64(sub.ONUTotal))
 	}
-	stabilityScore = clampScore(stabilityScore)
+	avgFlap := stab.AvgDailyFlapping
+	avgInter := stab.AvgDailyIntermittent
+	if avgFlap == 0 && avgInter == 0 && (stab.FlappingSubjects > 0 || stab.IntermittentSubjects > 0) {
+		avgFlap = float64(stab.FlappingSubjects) / float64(daysCount)
+		avgInter = float64(stab.IntermittentSubjects) / float64(daysCount)
+	}
+	endUserFlap := math.Max(0, avgFlap-stab.AvgDailyInfraFlapping)
+	endUserInter := math.Max(0, avgInter-stab.AvgDailyInfraIntermittent)
+	// Physical uplink/trunk interfaces carry 3x the weight of individual customer connections.
+	weightedFlap := endUserFlap + 3.0*stab.AvgDailyInfraFlapping
+	weightedInter := endUserInter + 3.0*stab.AvgDailyInfraIntermittent
+	effectiveDailyUnits := weightedFlap*2.0 + weightedInter*1.0
+	instabilityPct := (effectiveDailyUnits / pop) * 100.0
+	stabilityScore = clampScore(100.0 - instabilityPct*6.5)
 
 	opticalScore := 100.0
 	hasOptical := sub.ONUTotal > 0
@@ -463,8 +481,8 @@ func BuildSummaryMessage(r Report, brand string, at time.Time) string {
 		fmt.Sprintf("📡 ONU OLT: %d/%d online (%.1f%%) · Redaman lemah: %d",
 			r.Subscribers.ONUOnline, r.Subscribers.ONUTotal, r.Subscribers.ONUOnlinePct, r.Subscribers.ONUWeakSignal,
 		),
-		fmt.Sprintf("⚡ Kestabilan: %d putus · %d flapping · %d intermittent",
-			r.Stability.OfflineEvents, r.Stability.FlappingSubjects, r.Stability.IntermittentSubjects,
+		fmt.Sprintf("⚡ Kestabilan: %d putus · rata-rata %.1f flapping/hari & %.1f intermittent/hari",
+			r.Stability.OfflineEvents, r.Stability.AvgDailyFlapping, r.Stability.AvgDailyIntermittent,
 		),
 		fmt.Sprintf("📈 Trafik: Avg ↓ %s / ↑ %s · Puncak ↓ %s / ↑ %s",
 			formatBpsShort(r.Traffic.AvgRxBps), formatBpsShort(r.Traffic.AvgTxBps),
@@ -513,6 +531,9 @@ func bucketLabel(bucket, groupBy string) string {
 
 func sortTopUnstable(items []UnstableSubject, limit int) []UnstableSubject {
 	sort.Slice(items, func(i, j int) bool {
+		if items[i].PeakDailyTransitions != items[j].PeakDailyTransitions {
+			return items[i].PeakDailyTransitions > items[j].PeakDailyTransitions
+		}
 		if items[i].Transitions != items[j].Transitions {
 			return items[i].Transitions > items[j].Transitions
 		}

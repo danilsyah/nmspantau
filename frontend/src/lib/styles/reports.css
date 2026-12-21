@@ -156,6 +156,12 @@
 	gap: 6px;
 }
 
+.health-pillar-note {
+	font-size: 11px;
+	line-height: 1.35;
+	color: var(--muted);
+}
+
 .health-pillar-head {
 	display: flex;
 	align-items: baseline;

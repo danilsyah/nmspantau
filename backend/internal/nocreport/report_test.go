@@ -66,3 +66,48 @@ func TestComputeHealthScoreAndExports(t *testing.T) {
 		t.Fatalf("unexpected summary message: %s", msg)
 	}
 }
+
+func TestStabilityScorePopulationAndInfraWeighting(t *testing.T) {
+	up := 99.6
+	lat := 12.0
+	loss := 0.7
+	sub := SubscriberQuality{AvgPPPoE: 515, ONUTotal: 150, ONUOnline: 141, ONUOffline: 9, ONUWeakSignal: 8, ONUOnlinePct: 94}
+
+	// Realistic production scale: ~3.3 flapping/day and ~5.8 intermittent/day across 665 connections
+	// should score healthy (~85-90), not 0.
+	prodLike := ComputeHealthScore(
+		InternetQuality{DeviceUptimePct: &up, AvgLatencyMs: &lat, AvgPacketLoss: &loss},
+		sub,
+		StabilitySummary{
+			ActiveDays:           6,
+			PopulationBase:       665,
+			AvgDailyFlapping:     3.3,
+			AvgDailyIntermittent: 5.8,
+		},
+		6,
+	)
+	if prodLike.Breakdown.Internet < 90 {
+		t.Fatalf("expected strict internet score >= 90 for 0.7%% loss, got %.1f", prodLike.Breakdown.Internet)
+	}
+	if prodLike.Breakdown.Stability < 82 || prodLike.Breakdown.Stability > 92 {
+		t.Fatalf("expected realistic stability score 82-92, got %.1f", prodLike.Breakdown.Stability)
+	}
+
+	// Physical interface flapping should penalize significantly harder (3x) than customer flapping.
+	infraHit := ComputeHealthScore(
+		InternetQuality{DeviceUptimePct: &up, AvgLatencyMs: &lat, AvgPacketLoss: &loss},
+		sub,
+		StabilitySummary{
+			ActiveDays:            6,
+			PopulationBase:        665,
+			AvgDailyFlapping:      3.3,
+			AvgDailyInfraFlapping: 3.3,
+			AvgDailyIntermittent:  5.8,
+		},
+		6,
+	)
+	if infraHit.Breakdown.Stability >= prodLike.Breakdown.Stability-10 {
+		t.Fatalf("expected infra flapping (3x) to score much lower: infra=%.1f vs customer=%.1f",
+			infraHit.Breakdown.Stability, prodLike.Breakdown.Stability)
+	}
+}

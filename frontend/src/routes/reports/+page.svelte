@@ -215,6 +215,9 @@
 						style={`width: ${report.health.breakdown.availability}%`}
 					></div>
 				</div>
+				<span class="health-pillar-note">
+					Uptime {formatPercent(report.internet.deviceUptimePct)}
+				</span>
 			</div>
 			<div class="health-pillar">
 				<div class="health-pillar-head">
@@ -227,6 +230,13 @@
 						style={`width: ${report.health.breakdown.internet}%`}
 					></div>
 				</div>
+				<span class="health-pillar-note">
+					{#if (report.internet.pingSources?.length ?? 0) > 0}
+						Router: {report.internet.pingSources?.join(', ')}
+					{:else}
+						Belum ada ping router
+					{/if}
+				</span>
 			</div>
 			<div class="health-pillar">
 				<div class="health-pillar-head">
@@ -239,6 +249,11 @@
 						style={`width: ${report.health.breakdown.stability}%`}
 					></div>
 				</div>
+				<span class="health-pillar-note">
+					Rata-rata {(report.stability.avgDailyFlapping ?? 0).toFixed(1)} flap · {(
+						report.stability.avgDailyIntermittent ?? 0
+					).toFixed(1)} inter/hari ({report.stability.populationBase ?? 0} koneksi)
+				</span>
 			</div>
 			<div class="health-pillar">
 				<div class="health-pillar-head">
@@ -251,6 +266,10 @@
 						style={`width: ${report.health.breakdown.optical}%`}
 					></div>
 				</div>
+				<span class="health-pillar-note">
+					{report.subscribers.onuOnline}/{report.subscribers.onuTotal} online · {report.subscribers
+						.onuWeakSignal} lemah
+				</span>
 			</div>
 		</div>
 	</section>
@@ -284,8 +303,8 @@
 			{
 				label: 'Insiden Putus',
 				value: report.stability.offlineEvents,
-				hint: `${report.stability.flappingSubjects} flapping · ${report.stability.intermittentSubjects} intermittent`,
-				tone: report.stability.flappingSubjects > 0 ? 'danger' : 'warning'
+				hint: `Rata-rata ${(report.stability.avgDailyFlapping ?? 0).toFixed(1)} flapping · ${(report.stability.avgDailyIntermittent ?? 0).toFixed(1)} intermittent/hari`,
+				tone: (report.stability.avgDailyFlapping ?? 0) >= 5 ? 'danger' : 'warning'
 			}
 		]}
 	/>
@@ -410,8 +429,12 @@
 			<div>
 				<h2 class="card-title">Kualitas Jaringan Internet per Target Ping</h2>
 				<p class="card-subtitle">
-					Rekap availability, latency rata-rata/puncak, dan packet loss untuk tiap target ping
-					upstream/DNS.
+					{#if (report.internet.pingSources?.length ?? 0) > 0}
+						Sumber ping: Router <strong>{report.internet.pingSources?.join(', ')}</strong> ·
+						penilaian SLA ketat berdasarkan packet loss &amp; latency.
+					{:else}
+						Rekap availability, latency rata-rata/puncak, dan packet loss dari perangkat Router.
+					{/if}
 				</p>
 			</div>
 			<span class="chip">{report.internet.totalPingChecks.toLocaleString('id-ID')} cek ping</span>
@@ -459,8 +482,11 @@
 			<div>
 				<h2 class="card-title">Top 10 Pelanggan / ONU Paling Sering Bermasalah</h2>
 				<p class="card-subtitle">
-					Subjek dengan frekuensi putus-sambung tertinggi selama {report.period.label} untuk
-					prioritas pengecekan lapangan.
+					Evaluasi per hari (24 jam WIB) selama {report.stability.activeDays ?? 1} hari aktif ·
+					rata-rata <strong>{(report.stability.avgDailyFlapping ?? 0).toFixed(1)}</strong>
+					flapping/hari &amp;
+					<strong>{(report.stability.avgDailyIntermittent ?? 0).toFixed(1)}</strong>
+					intermittent/hari dari {report.stability.populationBase ?? 0} koneksi aktif.
 				</p>
 			</div>
 			<span class="chip">{report.stability.totalIncidents} total transisi</span>
@@ -511,7 +537,9 @@
 								</td>
 								<td class="mono">
 									<strong>{item.transitions}x</strong> ({item.offlineCount} putus · {item.onlineCount}
-									pulih)
+									pulih{#if (item.peakDailyTransitions ?? 0) > 0}
+										· puncak {item.peakDailyTransitions}x/hari
+									{/if})
 								</td>
 								<td class="mono">{formatShortDateTime(item.lastEventAt)} WIB</td>
 							</tr>

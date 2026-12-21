@@ -116,6 +116,9 @@ func (w *Worker) RunOnce(ctx context.Context) {
 	sem := make(chan struct{}, w.concurrency)
 	var wg sync.WaitGroup
 	for _, dev := range items {
+		if dev.DeviceType != device.TypeRouter {
+			continue
+		}
 		if dev.ConnectionType != device.ConnectionAPI && dev.ConnectionType != device.ConnectionHTTP {
 			continue
 		}

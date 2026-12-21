@@ -191,10 +191,11 @@ func (f *fakeProber) Probe(_ context.Context, _ device.Device, _ Target, count i
 	return ProbeResult{Sent: count, Received: count, AvgLatencyMS: floatPtr(8)}
 }
 
-func TestWorkerSkipsNonMikrotikDevices(t *testing.T) {
+func TestWorkerSkipsNonRouterAndNonMikrotikDevices(t *testing.T) {
 	devices := &fakeDeviceStore{devices: []device.Device{
-		{ID: 1, ConnectionType: device.ConnectionAPI, MikrotikUsername: "monitor", MikrotikPassword: "secret"},
-		{ID: 2, ConnectionType: device.ConnectionSNMP},
+		{ID: 1, DeviceType: device.TypeRouter, ConnectionType: device.ConnectionAPI, MikrotikUsername: "monitor", MikrotikPassword: "secret"},
+		{ID: 2, DeviceType: device.TypeRouter, ConnectionType: device.ConnectionSNMP},
+		{ID: 3, DeviceType: device.TypeSwitch, ConnectionType: device.ConnectionAPI, MikrotikUsername: "monitor", MikrotikPassword: "secret"},
 	}}
 	store := &fakeStore{}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -206,7 +207,7 @@ func TestWorkerSkipsNonMikrotikDevices(t *testing.T) {
 	worker.RunOnce(context.Background())
 
 	if len(store.records) != 1 {
-		t.Fatalf("expected 1 ping check for the MikroTik device, got %d", len(store.records))
+		t.Fatalf("expected 1 ping check for the MikroTik router, got %d", len(store.records))
 	}
 	if store.records[0].DeviceID != 1 || store.records[0].Received != DefaultCount {
 		t.Fatalf("unexpected record: %+v", store.records[0])

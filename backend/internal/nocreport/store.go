@@ -80,19 +80,21 @@ func (s *MySQLStore) RefreshRollups(ctx context.Context, daysBack int) error {
 			day_date, device_id, target_key, target_name, target_host,
 			check_count, reachable_count, avg_latency_ms, max_latency_ms, avg_packet_loss
 		)
-		SELECT DATE(recorded_at + INTERVAL 7 HOUR) AS day_date,
-		       device_id,
-		       target_key,
-		       MAX(target_name) AS target_name,
-		       MAX(target_host) AS target_host,
+		SELECT DATE(p.recorded_at + INTERVAL 7 HOUR) AS day_date,
+		       p.device_id,
+		       p.target_key,
+		       MAX(p.target_name) AS target_name,
+		       MAX(p.target_host) AS target_host,
 		       COUNT(*) AS check_count,
-		       SUM(CASE WHEN reachable THEN 1 ELSE 0 END) AS reachable_count,
-		       AVG(avg_latency_ms) AS avg_latency_ms,
-		       MAX(max_latency_ms) AS max_latency_ms,
-		       AVG(packet_loss) AS avg_packet_loss
-		FROM ping_checks
-		WHERE recorded_at >= ?
-		GROUP BY DATE(recorded_at + INTERVAL 7 HOUR), device_id, target_key
+		       SUM(CASE WHEN p.reachable THEN 1 ELSE 0 END) AS reachable_count,
+		       AVG(p.avg_latency_ms) AS avg_latency_ms,
+		       MAX(p.max_latency_ms) AS max_latency_ms,
+		       AVG(p.packet_loss) AS avg_packet_loss
+		FROM ping_checks p
+		INNER JOIN rtrwnet_devices d ON d.id = p.device_id
+		WHERE d.device_type = 'router'
+		  AND p.recorded_at >= ?
+		GROUP BY DATE(p.recorded_at + INTERVAL 7 HOUR), p.device_id, p.target_key
 		ON DUPLICATE KEY UPDATE
 		    target_name = VALUES(target_name),
 		    target_host = VALUES(target_host),
@@ -181,7 +183,14 @@ func (s *MySQLStore) Generate(ctx context.Context, filter Filter) (Report, error
 		return acc
 	}
 
-	internet, traffic, err := s.loadDeviceAndPingMetrics(ctx, period, filter.DeviceID, ensureBucket)
+	activeDaySet := make(map[string]struct{})
+	markActiveDay := func(dayStr string) {
+		if dayStr != "" {
+			activeDaySet[dayStr] = struct{}{}
+		}
+	}
+
+	internet, traffic, err := s.loadDeviceAndPingMetrics(ctx, period, filter.DeviceID, ensureBucket, markActiveDay)
 	if err != nil {
 		return Report{}, err
 	}
@@ -191,7 +200,7 @@ func (s *MySQLStore) Generate(ctx context.Context, filter Filter) (Report, error
 		return Report{}, err
 	}
 
-	stab, err := s.loadStabilityMetrics(ctx, period, filter.DeviceID, ensureBucket)
+	stab, err := s.loadStabilityMetrics(ctx, period, filter.DeviceID, ensureBucket, activeDaySet, sub)
 	if err != nil {
 		return Report{}, err
 	}
@@ -202,7 +211,7 @@ func (s *MySQLStore) Generate(ctx context.Context, filter Filter) (Report, error
 	}
 
 	series := finalizeSeries(seriesMap, period.GroupBy)
-	health := ComputeHealthScore(internet, sub, stab, period.DaysCount)
+	health := ComputeHealthScore(internet, sub, stab, stab.ActiveDays)
 
 	return Report{
 		Period:      period,
@@ -245,6 +254,7 @@ func (s *MySQLStore) loadDeviceAndPingMetrics(
 	period ResolvedPeriod,
 	deviceID int64,
 	ensureBucket func(string) *bucketAcc,
+	markActiveDay func(string),
 ) (InternetQuality, TrafficSummary, error) {
 	devQuery := `
 		SELECT DATE_FORMAT(day_date, '%Y-%m-%d'),
@@ -298,6 +308,7 @@ func (s *MySQLStore) loadDeviceAndPingMetrics(
 		if err := rows.Scan(&day, &samples, &reachable, &latSum, &latCnt, &maxLat, &dayRxAvg, &dayRxMax, &dayTxAvg, &dayTxMax); err != nil {
 			return InternetQuality{}, TrafficSummary{}, fmt.Errorf("scan daily device rollup: %w", err)
 		}
+		markActiveDay(day)
 		acc := ensureBucket(day)
 		acc.samples += samples
 		acc.reachable += reachable
@@ -335,23 +346,27 @@ func (s *MySQLStore) loadDeviceAndPingMetrics(
 		traffic.AvgTxBps = uint64(txSum / float64(trafficDays))
 	}
 
-	// Ping quality by day & target
+	// Ping quality by day & target (restricted to Router devices for global reports)
 	pingQuery := `
-		SELECT DATE_FORMAT(day_date, '%Y-%m-%d'),
-		       target_key, MAX(target_name), MAX(target_host),
-		       SUM(check_count), SUM(reachable_count),
-		       SUM(COALESCE(avg_latency_ms, 0) * check_count),
-		       SUM(CASE WHEN avg_latency_ms IS NOT NULL THEN check_count ELSE 0 END),
-		       MAX(max_latency_ms),
-		       SUM(COALESCE(avg_packet_loss, 0) * check_count)
-		FROM daily_ping_rollups
-		WHERE day_date >= ? AND day_date <= ?`
+		SELECT DATE_FORMAT(p.day_date, '%Y-%m-%d'),
+		       d.name,
+		       p.target_key, MAX(p.target_name), MAX(p.target_host),
+		       SUM(p.check_count), SUM(p.reachable_count),
+		       SUM(COALESCE(p.avg_latency_ms, 0) * p.check_count),
+		       SUM(CASE WHEN p.avg_latency_ms IS NOT NULL THEN p.check_count ELSE 0 END),
+		       MAX(p.max_latency_ms),
+		       SUM(COALESCE(p.avg_packet_loss, 0) * p.check_count)
+		FROM daily_ping_rollups p
+		INNER JOIN rtrwnet_devices d ON d.id = p.device_id
+		WHERE p.day_date >= ? AND p.day_date <= ?`
 	pingArgs := []any{period.FromDate, period.ToDate}
 	if deviceID > 0 {
-		pingQuery += ` AND device_id = ?`
+		pingQuery += ` AND p.device_id = ?`
 		pingArgs = append(pingArgs, deviceID)
+	} else {
+		pingQuery += ` AND d.device_type = 'router'`
 	}
-	pingQuery += ` GROUP BY day_date, target_key ORDER BY day_date ASC, target_key ASC`
+	pingQuery += ` GROUP BY p.day_date, p.device_id, d.name, p.target_key ORDER BY p.day_date ASC, p.target_key ASC`
 
 	pRows, err := s.db.QueryContext(ctx, pingQuery, pingArgs...)
 	if err != nil {
@@ -372,6 +387,7 @@ func (s *MySQLStore) loadDeviceAndPingMetrics(
 		lossSum   float64
 	}
 	byTarget := make(map[string]*targetAcc)
+	pingSourceSet := make(map[string]struct{})
 
 	var (
 		totalPingChecks int
@@ -385,6 +401,7 @@ func (s *MySQLStore) loadDeviceAndPingMetrics(
 	for pRows.Next() {
 		var (
 			day       string
+			devName   string
 			tKey      string
 			tName     string
 			tHost     string
@@ -395,9 +412,13 @@ func (s *MySQLStore) loadDeviceAndPingMetrics(
 			maxLat    sql.NullFloat64
 			lossSum   float64
 		)
-		if err := pRows.Scan(&day, &tKey, &tName, &tHost, &checks, &reachable, &latSum, &latCnt, &maxLat, &lossSum); err != nil {
+		if err := pRows.Scan(&day, &devName, &tKey, &tName, &tHost, &checks, &reachable, &latSum, &latCnt, &maxLat, &lossSum); err != nil {
 			return InternetQuality{}, TrafficSummary{}, fmt.Errorf("scan daily ping rollup: %w", err)
 		}
+		if devName != "" {
+			pingSourceSet[devName] = struct{}{}
+		}
+		markActiveDay(day)
 		acc := ensureBucket(day)
 		acc.pingChecks += checks
 		acc.pingLatSum += latSum
@@ -463,9 +484,16 @@ func (s *MySQLStore) loadDeviceAndPingMetrics(
 	}
 	sort.Slice(targets, func(i, j int) bool { return targets[i].TargetName < targets[j].TargetName })
 
+	pingSources := make([]string, 0, len(pingSourceSet))
+	for name := range pingSourceSet {
+		pingSources = append(pingSources, name)
+	}
+	sort.Strings(pingSources)
+
 	internet := InternetQuality{
 		TotalSamples:    totalSamples,
 		TotalPingChecks: totalPingChecks,
+		PingSources:     pingSources,
 		PingTargets:     targets,
 	}
 	if totalSamples > 0 {
@@ -601,6 +629,8 @@ func (s *MySQLStore) loadStabilityMetrics(
 	period ResolvedPeriod,
 	deviceID int64,
 	ensureBucket func(string) *bucketAcc,
+	activeDaySet map[string]struct{},
+	sub SubscriberQuality,
 ) (StabilitySummary, error) {
 	query := `
 		SELECT a.device_id, d.name, a.subject_type, a.subject_key, a.subject_name, a.status, a.created_at
@@ -623,7 +653,8 @@ func (s *MySQLStore) loadStabilityMetrics(
 	defer rows.Close()
 
 	type subAcc struct {
-		item UnstableSubject
+		item        UnstableSubject
+		dailyCounts map[string]int
 	}
 	bySubject := make(map[string]*subAcc)
 	var stab StabilitySummary
@@ -644,6 +675,7 @@ func (s *MySQLStore) loadStabilityMetrics(
 		at = at.UTC()
 		stab.TotalIncidents++
 		dayStr := at.In(jakarta).Format("2006-01-02")
+		activeDaySet[dayStr] = struct{}{}
 		if status == "offline" {
 			stab.OfflineEvents++
 			ensureBucket(dayStr).incidents++
@@ -666,10 +698,12 @@ func (s *MySQLStore) loadStabilityMetrics(
 					SubjectKey:  sKey,
 					SubjectName: sName,
 				},
+				dailyCounts: make(map[string]int),
 			}
 			bySubject[mapKey] = entry
 		}
 		entry.item.Transitions++
+		entry.dailyCounts[dayStr]++
 		if status == "offline" {
 			entry.item.OfflineCount++
 		} else {
@@ -683,17 +717,50 @@ func (s *MySQLStore) loadStabilityMetrics(
 		return StabilitySummary{}, fmt.Errorf("iterate stability alerts: %w", err)
 	}
 
+	activeDays := max(1, len(activeDaySet))
+	minPop := 50
+	if deviceID > 0 {
+		minPop = 20
+	}
+	popBase := max(minPop, int(math.Round(sub.AvgPPPoE))+sub.ONUTotal)
+
+	var (
+		flappingDaysTotal      int
+		intermittentDaysTotal  int
+		infraFlappingDays      int
+		infraIntermittentDays  int
+	)
+
 	candidates := make([]UnstableSubject, 0)
 	for _, entry := range bySubject {
 		it := entry.item
-		if it.Transitions < 2 {
+		peakDaily := 0
+		for _, dayCnt := range entry.dailyCounts {
+			if dayCnt > peakDaily {
+				peakDaily = dayCnt
+			}
+			switch {
+			case dayCnt >= 6:
+				flappingDaysTotal++
+				if it.Category == "interface" {
+					infraFlappingDays++
+				}
+			case dayCnt >= 3:
+				intermittentDaysTotal++
+				if it.Category == "interface" {
+					infraIntermittentDays++
+				}
+			}
+		}
+		it.PeakDailyTransitions = peakDaily
+		if peakDaily < 2 {
 			continue
 		}
 		switch {
-		case it.Transitions >= 6:
+		case peakDaily >= 6:
 			it.Severity = "flapping"
 			stab.FlappingSubjects++
-		case it.Transitions >= 3:
+		case peakDaily >= 3:
 			it.Severity = "intermittent"
 			stab.IntermittentSubjects++
 		default:
@@ -701,6 +768,13 @@ func (s *MySQLStore) loadStabilityMetrics(
 		}
 		candidates = append(candidates, it)
 	}
+
+	stab.ActiveDays = activeDays
+	stab.PopulationBase = popBase
+	stab.AvgDailyFlapping = round1(float64(flappingDaysTotal) / float64(activeDays))
+	stab.AvgDailyIntermittent = round1(float64(intermittentDaysTotal) / float64(activeDays))
+	stab.AvgDailyInfraFlapping = round1(float64(infraFlappingDays) / float64(activeDays))
+	stab.AvgDailyInfraIntermittent = round1(float64(infraIntermittentDays) / float64(activeDays))
 	stab.TopUnstable = sortTopUnstable(candidates, 10)
 	return stab, nil
 }
