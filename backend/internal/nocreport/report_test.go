@@ -112,17 +112,21 @@ func TestStabilityScorePopulationAndInfraWeighting(t *testing.T) {
 	}
 }
 
-func TestPhysicalInterfaceFilterAndNaturalSort(t *testing.T) {
-	physical := []string{"ether1-isp", "ether10", "ether2-distribusi", "sfp-sfpplus1", "epon 0/1/1", "ge 0/0/1", "xge 0/0/2"}
-	for _, name := range physical {
-		if !IsPhysicalInterfaceName(name) {
-			t.Fatalf("expected %q to be classified as physical", name)
+func TestReportableInterfaceFilterAndNaturalSort(t *testing.T) {
+	allowed := []string{
+		"ether1-isp", "ether10", "ether2-distribusi", "sfp-sfpplus1",
+		"epon 0/1/1", "ge 0/0/1", "xge 0/0/2",
+		"vlan101-HOTSPOT", "vlan102-PPPOE", "bridge-dist",
+	}
+	for _, name := range allowed {
+		if !IsReportableInterfaceName(name) {
+			t.Fatalf("expected %q to be reportable", name)
 		}
 	}
-	virtual := []string{"bridge-dist", "vlan101-HOTSPOT", "TOPSETTING-VPN", "<pppoe-pelanggan1>", "pppoe-out1", "lo", "wg0"}
-	for _, name := range virtual {
-		if IsPhysicalInterfaceName(name) {
-			t.Fatalf("expected %q to be excluded as non-physical", name)
+	excluded := []string{"TOPSETTING-VPN", "<pppoe-pelanggan1>", "pppoe-out1", "lo", "wg0"}
+	for _, name := range excluded {
+		if IsReportableInterfaceName(name) {
+			t.Fatalf("expected %q to be excluded", name)
 		}
 	}
 

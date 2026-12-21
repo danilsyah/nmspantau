@@ -15,8 +15,6 @@ const VALID_MODES: ReportMode[] = ['range', 'monthly', 'yearly'];
 const EXCLUDED_IFACE_PREFIXES = [
 	'<pppoe-',
 	'pppoe-',
-	'vlan',
-	'bridge',
 	'ovpn',
 	'l2tp',
 	'pptp',
@@ -34,7 +32,7 @@ const EXCLUDED_IFACE_PREFIXES = [
 	'veth'
 ];
 
-const PHYSICAL_IFACE_PREFIXES = [
+const ALLOWED_IFACE_PREFIXES = [
 	'ether',
 	'sfp',
 	'qsfp',
@@ -50,14 +48,16 @@ const PHYSICAL_IFACE_PREFIXES = [
 	'gigabit',
 	'fastethernet',
 	'tengig',
-	'port'
+	'port',
+	'vlan',
+	'bridge'
 ];
 
-function isPhysicalInterface(name: string): boolean {
+function isReportableInterface(name: string): boolean {
 	const s = name.trim().toLowerCase();
 	if (!s || s.includes('vpn')) return false;
 	if (EXCLUDED_IFACE_PREFIXES.some((p) => s.startsWith(p))) return false;
-	return PHYSICAL_IFACE_PREFIXES.some((p) => s.startsWith(p));
+	return ALLOWED_IFACE_PREFIXES.some((p) => s.startsWith(p));
 }
 
 const naturalCollator = new Intl.Collator('id', { numeric: true, sensitivity: 'base' });
@@ -115,7 +115,7 @@ export const load: PageServerLoad = async ({ url }) => {
 
 		const sets = new Map<number, Set<string>>();
 		for (const item of ifaceRows) {
-			if (!isPhysicalInterface(item.name)) continue;
+			if (!isReportableInterface(item.name)) continue;
 			let set = sets.get(item.deviceId);
 			if (!set) {
 				set = new Set<string>();

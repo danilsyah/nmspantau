@@ -170,11 +170,11 @@ func (s *MySQLStore) RefreshRollups(ctx context.Context, daysBack int) error {
 		     OR LOWER(interface_name) LIKE 'fastethernet%'
 		     OR LOWER(interface_name) LIKE 'tengig%'
 		     OR LOWER(interface_name) LIKE 'port%'
+		     OR LOWER(interface_name) LIKE 'vlan%'
+		     OR LOWER(interface_name) LIKE 'bridge%'
 		      )
 		  AND LOWER(interface_name) NOT LIKE '<pppoe-%'
 		  AND LOWER(interface_name) NOT LIKE 'pppoe-%'
-		  AND LOWER(interface_name) NOT LIKE 'vlan%'
-		  AND LOWER(interface_name) NOT LIKE 'bridge%'
 		  AND LOWER(interface_name) NOT LIKE '%vpn%'
 		  AND LOWER(interface_name) NOT LIKE 'lo%'
 		GROUP BY DATE(recorded_at + INTERVAL 7 HOUR), device_id, interface_name
@@ -613,7 +613,7 @@ func (s *MySQLStore) loadPhysicalInterfaces(ctx context.Context, deviceID int64)
 		if err := rows.Scan(&name); err != nil {
 			return nil, fmt.Errorf("scan physical interface name: %w", err)
 		}
-		if IsPhysicalInterfaceName(name) {
+		if IsReportableInterfaceName(name) {
 			out = append(out, name)
 		}
 	}

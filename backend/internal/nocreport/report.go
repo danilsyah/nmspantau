@@ -557,16 +557,16 @@ func sortTopUnstable(items []UnstableSubject, limit int) []UnstableSubject {
 	return items
 }
 
-// IsPhysicalInterfaceName returns true for physical router/switch/OLT ports
-// (ether, sfp, qsfp, ge, xge, epon, gpon, wlan, etc.) and excludes virtual
-// tunnels, VLANs, bridges, loopbacks, and PPPoE sessions.
-func IsPhysicalInterfaceName(name string) bool {
+// IsReportableInterfaceName returns true for physical router/switch/OLT ports
+// as well as VLAN and Bridge interfaces, while excluding PPPoE subscriber
+// sessions, VPN tunnels, loopbacks, and container virtual interfaces.
+func IsReportableInterfaceName(name string) bool {
 	s := strings.ToLower(strings.TrimSpace(name))
 	if s == "" {
 		return false
 	}
 	excludedPrefixes := []string{
-		"<pppoe-", "pppoe-", "vlan", "bridge", "ovpn", "l2tp", "pptp",
+		"<pppoe-", "pppoe-", "ovpn", "l2tp", "pptp",
 		"sstp", "wg", "wireguard", "eoip", "gre", "ipip", "lo", "loopback",
 		"bond", "vrrp", "docker", "veth",
 	}
@@ -578,11 +578,12 @@ func IsPhysicalInterfaceName(name string) bool {
 	if strings.Contains(s, "vpn") {
 		return false
 	}
-	physicalPrefixes := []string{
+	allowedPrefixes := []string{
 		"ether", "sfp", "qsfp", "combo", "ge", "xge", "gpon", "epon",
 		"pon", "eth", "wlan", "wifi", "gigabit", "fastethernet", "tengig", "port",
+		"vlan", "bridge",
 	}
-	for _, p := range physicalPrefixes {
+	for _, p := range allowedPrefixes {
 		if strings.HasPrefix(s, p) {
 			return true
 		}

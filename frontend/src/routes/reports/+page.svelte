@@ -25,9 +25,21 @@
 	let chartMetric = $state<'incidents' | 'subscribers' | 'latency' | 'traffic'>('incidents');
 
 	const report = $derived(data.report);
-	const physicalInterfaces = $derived(
+	const deviceInterfaces = $derived(
 		deviceId ? (data.interfacesByDevice?.[deviceId] ?? []) : []
 	);
+	const groupedInterfaces = $derived.by(() => {
+		const physical: string[] = [];
+		const vlan: string[] = [];
+		const bridge: string[] = [];
+		for (const name of deviceInterfaces) {
+			const low = name.toLowerCase();
+			if (low.startsWith('vlan')) vlan.push(name);
+			else if (low.startsWith('bridge')) bridge.push(name);
+			else physical.push(name);
+		}
+		return { physical, vlan, bridge };
+	});
 	const currentYear = new Date().getFullYear();
 	const years = Array.from({ length: 5 }, (_, i) => currentYear - i);
 	const months = [
@@ -207,23 +219,41 @@
 	</div>
 
 	<div class="report-filter-group">
-		<label for="rep-iface">Interface Fisik</label>
+		<label for="rep-iface">Interface (Fisik / VLAN / Bridge)</label>
 		<select
 			id="rep-iface"
 			class="pon-select"
 			name="interfaceName"
 			bind:value={interfaceName}
-			disabled={!deviceId || physicalInterfaces.length === 0}
+			disabled={!deviceId || deviceInterfaces.length === 0}
 		>
 			{#if !deviceId}
 				<option value="">Pilih perangkat dahulu</option>
-			{:else if physicalInterfaces.length === 0}
-				<option value="">Belum ada interface fisik</option>
+			{:else if deviceInterfaces.length === 0}
+				<option value="">Belum ada interface</option>
 			{:else}
-				<option value="">Semua interface fisik</option>
-				{#each physicalInterfaces as iface (iface)}
-					<option value={iface}>{iface}</option>
-				{/each}
+				<option value="">Semua interface (agregat)</option>
+				{#if groupedInterfaces.physical.length > 0}
+					<optgroup label="Port Fisik">
+						{#each groupedInterfaces.physical as iface (iface)}
+							<option value={iface}>{iface}</option>
+						{/each}
+					</optgroup>
+				{/if}
+				{#if groupedInterfaces.vlan.length > 0}
+					<optgroup label="VLAN">
+						{#each groupedInterfaces.vlan as iface (iface)}
+							<option value={iface}>{iface}</option>
+						{/each}
+					</optgroup>
+				{/if}
+				{#if groupedInterfaces.bridge.length > 0}
+					<optgroup label="Bridge">
+						{#each groupedInterfaces.bridge as iface (iface)}
+							<option value={iface}>{iface}</option>
+						{/each}
+					</optgroup>
+				{/if}
 			{/if}
 		</select>
 	</div>
@@ -438,7 +468,7 @@
 					<h2 class="card-title">Trafik Kapasitas &amp; Rekap Tugas NOC</h2>
 					<p class="card-subtitle">
 						{#if report.interfaceName}
-							Throughput interface fisik <strong>{report.interfaceName}</strong> ({report.deviceName})
+							Throughput interface <strong>{report.interfaceName}</strong> ({report.deviceName})
 							dan progres tugas NOC.
 						{:else}
 							Throughput agregat perangkat dan progres penyelesaian pekerjaan NOC.
