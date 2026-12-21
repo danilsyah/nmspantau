@@ -114,6 +114,9 @@
 			fields={form?.fields}
 			submitLabel="Simpan perubahan"
 			hasMikrotikPassword={device.hasMikrotikPassword}
+			interfaceOptions={data.interfaces
+				.map((i) => i.name)
+				.filter((name) => !name.toLowerCase().startsWith('<pppoe-') && !name.toLowerCase().startsWith('pppoe-'))}
 			testUrl={resolve('/api/devices/[id]/test-connection', { id: String(device.id) })}
 		/>
 	</div>

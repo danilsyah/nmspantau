@@ -41,7 +41,7 @@ func NewMySQLStore(db *sql.DB) *MySQLStore {
 const selectColumns = `id, name, device_type, connection_type, ip_address,
 	snmp_community, snmp_version, snmp_port,
 	mikrotik_username, mikrotik_password, mikrotik_port, mikrotik_use_tls,
-	status, last_seen_at, created_at, updated_at`
+	uplink_interface, status, last_seen_at, created_at, updated_at`
 
 func (s *MySQLStore) List(ctx context.Context, filter Filter) ([]Device, error) {
 	query := `SELECT ` + selectColumns + ` FROM rtrwnet_devices`
@@ -104,11 +104,13 @@ func (s *MySQLStore) Create(ctx context.Context, input Input) (Device, error) {
 		`INSERT INTO rtrwnet_devices (
 			name, device_type, connection_type, ip_address,
 			snmp_community, snmp_version, snmp_port,
-			mikrotik_username, mikrotik_password, mikrotik_port, mikrotik_use_tls
-		 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			mikrotik_username, mikrotik_password, mikrotik_port, mikrotik_use_tls,
+			uplink_interface
+		 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		input.Name, input.DeviceType, input.ConnectionType, input.IPAddress,
 		input.SNMPCommunity, input.SNMPVersion, input.SNMPPort,
 		input.MikrotikUsername, input.MikrotikPassword, input.MikrotikPort, input.MikrotikUseTLS,
+		input.UplinkInterface,
 	)
 	if err != nil {
 		return Device{}, fmt.Errorf("create device: %w", err)
@@ -126,11 +128,13 @@ func (s *MySQLStore) Update(ctx context.Context, id int64, input Input) (Device,
 		`UPDATE rtrwnet_devices
 		 SET name = ?, device_type = ?, connection_type = ?, ip_address = ?,
 		     snmp_community = ?, snmp_version = ?, snmp_port = ?,
-		     mikrotik_username = ?, mikrotik_password = ?, mikrotik_port = ?, mikrotik_use_tls = ?
+		     mikrotik_username = ?, mikrotik_password = ?, mikrotik_port = ?, mikrotik_use_tls = ?,
+		     uplink_interface = ?
 		 WHERE id = ?`,
 		input.Name, input.DeviceType, input.ConnectionType, input.IPAddress,
 		input.SNMPCommunity, input.SNMPVersion, input.SNMPPort,
 		input.MikrotikUsername, input.MikrotikPassword, input.MikrotikPort, input.MikrotikUseTLS,
+		input.UplinkInterface,
 		id,
 	)
 	if err != nil {
@@ -234,6 +238,7 @@ func scanDevice(s scanner) (Device, error) {
 		&item.MikrotikPassword,
 		&item.MikrotikPort,
 		&item.MikrotikUseTLS,
+		&item.UplinkInterface,
 		&item.Status,
 		&lastSeen,
 		&item.CreatedAt,

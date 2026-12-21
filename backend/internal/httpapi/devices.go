@@ -122,6 +122,56 @@ func (s *Server) updateDevice(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": updated})
 }
 
+func (s *Server) updateDeviceUplink(c *gin.Context) {
+	id, ok := parseDeviceID(c)
+	if !ok {
+		return
+	}
+
+	var payload struct {
+		UplinkInterface string `json:"uplinkInterface"`
+	}
+	if err := c.ShouldBindJSON(&payload); err != nil {
+		writeError(c, http.StatusBadRequest, "invalid_json", "Body permintaan harus JSON yang valid.", nil)
+		return
+	}
+	iface := strings.TrimSpace(payload.UplinkInterface)
+	if len(iface) > 128 {
+		writeError(c, http.StatusUnprocessableEntity, "validation_error", "Nama interface uplink maksimal 128 karakter.", map[string]string{
+			"uplinkInterface": "Maksimal 128 karakter.",
+		})
+		return
+	}
+
+	existing, err := s.devices.Get(c.Request.Context(), id)
+	if err != nil {
+		s.writeStoreError(c, err)
+		return
+	}
+
+	input := device.Input{
+		Name:             existing.Name,
+		DeviceType:       existing.DeviceType,
+		ConnectionType:   existing.ConnectionType,
+		IPAddress:        existing.IPAddress,
+		SNMPCommunity:    existing.SNMPCommunity,
+		SNMPVersion:      existing.SNMPVersion,
+		SNMPPort:         existing.SNMPPort,
+		MikrotikUsername: existing.MikrotikUsername,
+		MikrotikPassword: existing.MikrotikPassword,
+		MikrotikPort:     existing.MikrotikPort,
+		MikrotikUseTLS:   existing.MikrotikUseTLS,
+		UplinkInterface:  iface,
+	}
+	updated, err := s.devices.Update(c.Request.Context(), id, input)
+	if err != nil {
+		s.writeStoreError(c, err)
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"data": updated})
+}
+
 func (s *Server) deleteDevice(c *gin.Context) {
 	id, ok := parseDeviceID(c)
 	if !ok {

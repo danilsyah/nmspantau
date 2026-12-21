@@ -6,6 +6,7 @@ import {
 	listDevices,
 	listInterfaces,
 	sendNOCReportSummary,
+	updateDeviceUplink,
 	type NOCReportQuery
 } from '#lib/server/api';
 import type { Device, InterfaceInfo, NOCReport, ReportMode } from '#lib/types';
@@ -194,6 +195,29 @@ export const actions: Actions = {
 				});
 			}
 			return fail(502, { error: 'Gagal mengirim ringkasan laporan ke kanal notifikasi.' });
+		}
+	},
+
+	setUplink: async ({ request }) => {
+		const form = await request.formData();
+		const deviceId = Number(str(form, 'deviceId'));
+		const interfaceName = str(form, 'interfaceName');
+		if (!Number.isFinite(deviceId) || deviceId < 1 || !interfaceName) {
+			return fail(400, { error: 'Pilih perangkat dan interface terlebih dahulu.' });
+		}
+
+		try {
+			const updated = await updateDeviceUplink(deviceId, interfaceName);
+			return {
+				notice: `Interface ${interfaceName} disimpan sebagai uplink utama ${updated.name}.`
+			};
+		} catch (err) {
+			if (err instanceof ApiError) {
+				return fail(err.status >= 400 && err.status < 500 ? err.status : 502, {
+					error: err.message
+				});
+			}
+			return fail(502, { error: 'Gagal menyimpan interface uplink perangkat.' });
 		}
 	}
 };

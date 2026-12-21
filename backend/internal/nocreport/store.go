@@ -216,10 +216,15 @@ func (s *MySQLStore) Generate(ctx context.Context, filter Filter) (Report, error
 	}
 
 	deviceName := ""
+	configuredUplink := ""
 	interfaceName := strings.TrimSpace(filter.InterfaceName)
 	availableInterfaces := make([]string, 0)
 	if filter.DeviceID > 0 {
-		_ = s.db.QueryRowContext(ctx, `SELECT name FROM rtrwnet_devices WHERE id = ?`, filter.DeviceID).Scan(&deviceName)
+		_ = s.db.QueryRowContext(ctx,
+			`SELECT name, uplink_interface FROM rtrwnet_devices WHERE id = ?`,
+			filter.DeviceID,
+		).Scan(&deviceName, &configuredUplink)
+		configuredUplink = strings.TrimSpace(configuredUplink)
 		if ifaces, lErr := s.loadPhysicalInterfaces(ctx, filter.DeviceID); lErr == nil {
 			availableInterfaces = ifaces
 		}
@@ -248,17 +253,16 @@ func (s *MySQLStore) Generate(ctx context.Context, filter Filter) (Report, error
 		}
 	}
 
-	internet, traffic, err := s.loadDeviceAndPingMetrics(ctx, period, filter.DeviceID, interfaceName, ensureBucket, markActiveDay)
+	internet, err := s.loadDeviceAndPingMetrics(ctx, period, filter.DeviceID, ensureBucket, markActiveDay)
 	if err != nil {
 		return Report{}, err
 	}
 
-	if filter.DeviceID > 0 && interfaceName != "" {
-		ifTraffic, err := s.loadInterfaceTraffic(ctx, period, filter.DeviceID, interfaceName, ensureBucket, markActiveDay)
-		if err != nil {
-			return Report{}, err
-		}
-		traffic = ifTraffic
+	traffic, err := s.resolveAndLoadTraffic(
+		ctx, period, filter.DeviceID, deviceName, interfaceName, configuredUplink, ensureBucket, markActiveDay,
+	)
+	if err != nil {
+		return Report{}, err
 	}
 
 	sub, err := s.loadSubscriberAndONUMetrics(ctx, period, filter.DeviceID, ensureBucket)
@@ -321,18 +325,15 @@ func (s *MySQLStore) loadDeviceAndPingMetrics(
 	ctx context.Context,
 	period ResolvedPeriod,
 	deviceID int64,
-	interfaceName string,
 	ensureBucket func(string) *bucketAcc,
 	markActiveDay func(string),
-) (InternetQuality, TrafficSummary, error) {
+) (InternetQuality, error) {
 	devQuery := `
 		SELECT DATE_FORMAT(day_date, '%Y-%m-%d'),
 		       SUM(sample_count), SUM(reachable_count),
 		       SUM(COALESCE(avg_latency_ms, 0) * sample_count),
 		       SUM(CASE WHEN avg_latency_ms IS NOT NULL THEN sample_count ELSE 0 END),
-		       MAX(max_latency_ms),
-		       SUM(COALESCE(avg_rx_bps, 0)), MAX(COALESCE(max_rx_bps, 0)),
-		       SUM(COALESCE(avg_tx_bps, 0)), MAX(COALESCE(max_tx_bps, 0))
+		       MAX(max_latency_ms)
 		FROM daily_device_rollups
 		WHERE day_date >= ? AND day_date <= ?`
 	devArgs := []any{period.FromDate, period.ToDate}
@@ -344,7 +345,7 @@ func (s *MySQLStore) loadDeviceAndPingMetrics(
 
 	rows, err := s.db.QueryContext(ctx, devQuery, devArgs...)
 	if err != nil {
-		return InternetQuality{}, TrafficSummary{}, fmt.Errorf("query daily device rollups: %w", err)
+		return InternetQuality{}, fmt.Errorf("query daily device rollups: %w", err)
 	}
 	defer rows.Close()
 
@@ -355,10 +356,6 @@ func (s *MySQLStore) loadDeviceAndPingMetrics(
 		devLatWeight   int
 		devMaxLat      float64
 		hasDevMaxLat   bool
-		rxSum          float64
-		txSum          float64
-		trafficDays    int
-		traffic        TrafficSummary
 	)
 
 	for rows.Next() {
@@ -369,13 +366,9 @@ func (s *MySQLStore) loadDeviceAndPingMetrics(
 			latSum    float64
 			latCnt    int
 			maxLat    sql.NullFloat64
-			dayRxAvg  float64
-			dayRxMax  uint64
-			dayTxAvg  float64
-			dayTxMax  uint64
 		)
-		if err := rows.Scan(&day, &samples, &reachable, &latSum, &latCnt, &maxLat, &dayRxAvg, &dayRxMax, &dayTxAvg, &dayTxMax); err != nil {
-			return InternetQuality{}, TrafficSummary{}, fmt.Errorf("scan daily device rollup: %w", err)
+		if err := rows.Scan(&day, &samples, &reachable, &latSum, &latCnt, &maxLat); err != nil {
+			return InternetQuality{}, fmt.Errorf("scan daily device rollup: %w", err)
 		}
 		markActiveDay(day)
 		acc := ensureBucket(day)
@@ -383,23 +376,6 @@ func (s *MySQLStore) loadDeviceAndPingMetrics(
 		acc.reachable += reachable
 		acc.devLatSum += latSum
 		acc.devLatSamples += latCnt
-		if interfaceName == "" && (dayRxAvg > 0 || dayTxAvg > 0) {
-			acc.rxSum += dayRxAvg
-			acc.rxDays++
-			acc.txSum += dayTxAvg
-			acc.txDays++
-			rxSum += dayRxAvg
-			txSum += dayTxAvg
-			trafficDays++
-		}
-		if interfaceName == "" {
-			if dayRxMax > traffic.MaxRxBps {
-				traffic.MaxRxBps = dayRxMax
-			}
-			if dayTxMax > traffic.MaxTxBps {
-				traffic.MaxTxBps = dayTxMax
-			}
-		}
 		totalSamples += samples
 		totalReachable += reachable
 		devLatWeighted += latSum
@@ -410,11 +386,7 @@ func (s *MySQLStore) loadDeviceAndPingMetrics(
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return InternetQuality{}, TrafficSummary{}, fmt.Errorf("iterate daily device rollups: %w", err)
-	}
-	if trafficDays > 0 {
-		traffic.AvgRxBps = uint64(rxSum / float64(trafficDays))
-		traffic.AvgTxBps = uint64(txSum / float64(trafficDays))
+		return InternetQuality{}, fmt.Errorf("iterate daily device rollups: %w", err)
 	}
 
 	// Ping quality by day & target (restricted to Router devices for global reports)
@@ -441,7 +413,7 @@ func (s *MySQLStore) loadDeviceAndPingMetrics(
 
 	pRows, err := s.db.QueryContext(ctx, pingQuery, pingArgs...)
 	if err != nil {
-		return InternetQuality{}, TrafficSummary{}, fmt.Errorf("query daily ping rollups: %w", err)
+		return InternetQuality{}, fmt.Errorf("query daily ping rollups: %w", err)
 	}
 	defer pRows.Close()
 
@@ -484,7 +456,7 @@ func (s *MySQLStore) loadDeviceAndPingMetrics(
 			lossSum   float64
 		)
 		if err := pRows.Scan(&day, &devName, &tKey, &tName, &tHost, &checks, &reachable, &latSum, &latCnt, &maxLat, &lossSum); err != nil {
-			return InternetQuality{}, TrafficSummary{}, fmt.Errorf("scan daily ping rollup: %w", err)
+			return InternetQuality{}, fmt.Errorf("scan daily ping rollup: %w", err)
 		}
 		if devName != "" {
 			pingSourceSet[devName] = struct{}{}
@@ -520,7 +492,7 @@ func (s *MySQLStore) loadDeviceAndPingMetrics(
 		}
 	}
 	if err := pRows.Err(); err != nil {
-		return InternetQuality{}, TrafficSummary{}, fmt.Errorf("iterate daily ping rollups: %w", err)
+		return InternetQuality{}, fmt.Errorf("iterate daily ping rollups: %w", err)
 	}
 
 	targets := make([]PingTargetReport, 0, len(byTarget))
@@ -590,7 +562,7 @@ func (s *MySQLStore) loadDeviceAndPingMetrics(
 		internet.AvgPacketLoss = &v
 	}
 
-	return internet, traffic, nil
+	return internet, nil
 }
 
 func (s *MySQLStore) loadPhysicalInterfaces(ctx context.Context, deviceID int64) ([]string, error) {
@@ -624,25 +596,220 @@ func (s *MySQLStore) loadPhysicalInterfaces(ctx context.Context, deviceID int64)
 	return out, nil
 }
 
-func (s *MySQLStore) loadInterfaceTraffic(
+type uplinkTarget struct {
+	deviceID      int64
+	deviceName    string
+	interfaceName string
+}
+
+// resolveAndLoadTraffic measures bandwidth strictly from uplink interface(s)
+// (never accumulating all ports across routers, switches, and OLTs).
+func (s *MySQLStore) resolveAndLoadTraffic(
 	ctx context.Context,
 	period ResolvedPeriod,
 	deviceID int64,
+	deviceName string,
 	interfaceName string,
+	configuredUplink string,
 	ensureBucket func(string) *bucketAcc,
 	markActiveDay func(string),
 ) (TrafficSummary, error) {
+	var (
+		targets    []uplinkTarget
+		sourceMode string
+		labels     []string
+	)
+
+	if deviceID > 0 {
+		switch {
+		case interfaceName != "":
+			targets = []uplinkTarget{{deviceID: deviceID, deviceName: deviceName, interfaceName: interfaceName}}
+			if configuredUplink != "" && configuredUplink == interfaceName {
+				sourceMode = "uplink_configured"
+				labels = []string{fmt.Sprintf("Uplink %s · %s", deviceName, interfaceName)}
+			} else {
+				sourceMode = "interface"
+				labels = []string{fmt.Sprintf("%s · %s", deviceName, interfaceName)}
+			}
+		case configuredUplink != "":
+			targets = []uplinkTarget{{deviceID: deviceID, deviceName: deviceName, interfaceName: configuredUplink}}
+			sourceMode = "uplink_configured"
+			labels = []string{fmt.Sprintf("Uplink %s · %s", deviceName, configuredUplink)}
+		default:
+			if autoIf, err := s.detectAutoUplink(ctx, period, deviceID); err == nil && autoIf != "" {
+				targets = []uplinkTarget{{deviceID: deviceID, deviceName: deviceName, interfaceName: autoIf}}
+				sourceMode = "uplink_auto"
+				labels = []string{fmt.Sprintf("Uplink otomatis %s · %s", deviceName, autoIf)}
+			}
+		}
+	} else {
+		// Global report ("Semua Perangkat"): use configured Router uplinks first,
+		// then auto-detect each Router's single primary uplink interface so
+		// switch & OLT transit ports are never double-counted.
+		dRows, err := s.db.QueryContext(ctx,
+			`SELECT id, name, device_type, uplink_interface
+			 FROM rtrwnet_devices
+			 ORDER BY CASE WHEN device_type = 'router' THEN 0 ELSE 1 END, id ASC`,
+		)
+		if err != nil {
+			return TrafficSummary{}, fmt.Errorf("list devices for uplink traffic resolution: %w", err)
+		}
+		type devRow struct {
+			id         int64
+			name       string
+			deviceType string
+			uplink     string
+		}
+		var routers, others []devRow
+		for dRows.Next() {
+			var r devRow
+			if err := dRows.Scan(&r.id, &r.name, &r.deviceType, &r.uplink); err != nil {
+				dRows.Close()
+				return TrafficSummary{}, fmt.Errorf("scan device for uplink resolution: %w", err)
+			}
+			r.uplink = strings.TrimSpace(r.uplink)
+			if r.deviceType == "router" {
+				routers = append(routers, r)
+			} else {
+				others = append(others, r)
+			}
+		}
+		if err := dRows.Err(); err != nil {
+			dRows.Close()
+			return TrafficSummary{}, fmt.Errorf("iterate devices for uplink resolution: %w", err)
+		}
+		dRows.Close()
+
+		// 1. Configured router uplinks
+		for _, r := range routers {
+			if r.uplink != "" {
+				targets = append(targets, uplinkTarget{deviceID: r.id, deviceName: r.name, interfaceName: r.uplink})
+				labels = append(labels, fmt.Sprintf("%s · %s", r.name, r.uplink))
+			}
+		}
+		if len(targets) > 0 {
+			sourceMode = "uplink_configured"
+		} else {
+			// 2. Auto-detect single primary uplink per Router
+			for _, r := range routers {
+				if autoIf, err := s.detectAutoUplink(ctx, period, r.id); err == nil && autoIf != "" {
+					targets = append(targets, uplinkTarget{deviceID: r.id, deviceName: r.name, interfaceName: autoIf})
+					labels = append(labels, fmt.Sprintf("%s · %s", r.name, autoIf))
+				}
+			}
+			if len(targets) > 0 {
+				sourceMode = "uplink_auto"
+			} else {
+				// 3. Fallback to any configured non-router uplink
+				for _, r := range others {
+					if r.uplink != "" {
+						targets = append(targets, uplinkTarget{deviceID: r.id, deviceName: r.name, interfaceName: r.uplink})
+						labels = append(labels, fmt.Sprintf("%s · %s", r.name, r.uplink))
+					}
+				}
+				if len(targets) > 0 {
+					sourceMode = "uplink_configured"
+				}
+			}
+		}
+	}
+
+	if len(targets) > 0 {
+		traffic, days, err := s.loadMultiInterfaceTraffic(ctx, period, targets, ensureBucket, markActiveDay)
+		if err != nil {
+			return TrafficSummary{}, err
+		}
+		if days > 0 || (deviceID > 0 && interfaceName != "") {
+			traffic.SourceMode = sourceMode
+			traffic.ConfiguredUplink = configuredUplink
+			switch {
+			case deviceID > 0:
+				traffic.SourceLabel = strings.Join(labels, ", ")
+			case sourceMode == "uplink_configured":
+				traffic.SourceLabel = "Uplink: " + strings.Join(labels, ", ")
+			default:
+				traffic.SourceLabel = "Uplink otomatis: " + strings.Join(labels, ", ")
+			}
+			return traffic, nil
+		}
+	}
+
+	// Fallback only when no interface rollups exist for historical dates.
+	fallback, err := s.loadDeviceFallbackTraffic(ctx, period, deviceID, ensureBucket, markActiveDay)
+	if err != nil {
+		return TrafficSummary{}, err
+	}
+	fallback.SourceMode = "device_fallback"
+	fallback.ConfiguredUplink = configuredUplink
+	if deviceID > 0 && deviceName != "" {
+		fallback.SourceLabel = fmt.Sprintf("Ringkasan perangkat %s", deviceName)
+	} else {
+		fallback.SourceLabel = "Ringkasan Router (belum ada rollup uplink)"
+	}
+	return fallback, nil
+}
+
+func (s *MySQLStore) detectAutoUplink(ctx context.Context, period ResolvedPeriod, deviceID int64) (string, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT DATE_FORMAT(day_date, '%Y-%m-%d'),
-		        avg_rx_bps, max_rx_bps, avg_tx_bps, max_tx_bps
+		`SELECT interface_name,
+		        MAX(max_rx_bps), MAX(max_tx_bps),
+		        CAST(AVG(avg_rx_bps) AS UNSIGNED), CAST(AVG(avg_tx_bps) AS UNSIGNED)
 		 FROM daily_interface_rollups
-		 WHERE device_id = ? AND interface_name = ?
-		   AND day_date >= ? AND day_date <= ?
-		 ORDER BY day_date ASC`,
-		deviceID, interfaceName, period.FromDate, period.ToDate,
+		 WHERE device_id = ? AND day_date >= ? AND day_date <= ?
+		 GROUP BY interface_name`,
+		deviceID, period.FromDate, period.ToDate,
 	)
 	if err != nil {
-		return TrafficSummary{}, fmt.Errorf("query daily interface rollups: %w", err)
+		return "", err
+	}
+	defer rows.Close()
+
+	candidates := make([]UplinkCandidate, 0)
+	for rows.Next() {
+		var c UplinkCandidate
+		if err := rows.Scan(&c.Name, &c.MaxRxBps, &c.MaxTxBps, &c.AvgRxBps, &c.AvgTxBps); err != nil {
+			return "", err
+		}
+		candidates = append(candidates, c)
+	}
+	if err := rows.Err(); err != nil {
+		return "", err
+	}
+	return PickAutoUplinkInterface(candidates), nil
+}
+
+func (s *MySQLStore) loadMultiInterfaceTraffic(
+	ctx context.Context,
+	period ResolvedPeriod,
+	targets []uplinkTarget,
+	ensureBucket func(string) *bucketAcc,
+	markActiveDay func(string),
+) (TrafficSummary, int, error) {
+	if len(targets) == 0 {
+		return TrafficSummary{}, 0, nil
+	}
+
+	pairClauses := make([]string, 0, len(targets))
+	args := make([]any, 0, len(targets)*2+2)
+	for _, t := range targets {
+		pairClauses = append(pairClauses, `(device_id = ? AND interface_name = ?)`)
+		args = append(args, t.deviceID, t.interfaceName)
+	}
+	args = append(args, period.FromDate, period.ToDate)
+
+	query := `
+		SELECT DATE_FORMAT(day_date, '%Y-%m-%d'),
+		       SUM(avg_rx_bps), SUM(max_rx_bps),
+		       SUM(avg_tx_bps), SUM(max_tx_bps)
+		FROM daily_interface_rollups
+		WHERE (` + strings.Join(pairClauses, ` OR `) + `)
+		  AND day_date >= ? AND day_date <= ?
+		GROUP BY day_date
+		ORDER BY day_date ASC`
+
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return TrafficSummary{}, 0, fmt.Errorf("query uplink interface rollups: %w", err)
 	}
 	defer rows.Close()
 
@@ -654,14 +821,14 @@ func (s *MySQLStore) loadInterfaceTraffic(
 	)
 	for rows.Next() {
 		var (
-			day          string
-			dayRxAvg     uint64
-			dayRxMax     uint64
-			dayTxAvg     uint64
-			dayTxMax     uint64
+			day      string
+			dayRxAvg uint64
+			dayRxMax uint64
+			dayTxAvg uint64
+			dayTxMax uint64
 		)
 		if err := rows.Scan(&day, &dayRxAvg, &dayRxMax, &dayTxAvg, &dayTxMax); err != nil {
-			return TrafficSummary{}, fmt.Errorf("scan daily interface rollup: %w", err)
+			return TrafficSummary{}, 0, fmt.Errorf("scan uplink interface rollup: %w", err)
 		}
 		markActiveDay(day)
 		acc := ensureBucket(day)
@@ -681,7 +848,83 @@ func (s *MySQLStore) loadInterfaceTraffic(
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return TrafficSummary{}, fmt.Errorf("iterate daily interface rollups: %w", err)
+		return TrafficSummary{}, 0, fmt.Errorf("iterate uplink interface rollups: %w", err)
+	}
+	if days > 0 {
+		traffic.AvgRxBps = uint64(rxSum / float64(days))
+		traffic.AvgTxBps = uint64(txSum / float64(days))
+	}
+	return traffic, days, nil
+}
+
+func (s *MySQLStore) loadDeviceFallbackTraffic(
+	ctx context.Context,
+	period ResolvedPeriod,
+	deviceID int64,
+	ensureBucket func(string) *bucketAcc,
+	markActiveDay func(string),
+) (TrafficSummary, error) {
+	query := `
+		SELECT DATE_FORMAT(r.day_date, '%Y-%m-%d'),
+		       SUM(COALESCE(r.avg_rx_bps, 0)), MAX(COALESCE(r.max_rx_bps, 0)),
+		       SUM(COALESCE(r.avg_tx_bps, 0)), MAX(COALESCE(r.max_tx_bps, 0))
+		FROM daily_device_rollups r
+		INNER JOIN rtrwnet_devices d ON d.id = r.device_id
+		WHERE r.day_date >= ? AND r.day_date <= ?`
+	args := []any{period.FromDate, period.ToDate}
+	if deviceID > 0 {
+		query += ` AND r.device_id = ?`
+		args = append(args, deviceID)
+	} else {
+		query += ` AND d.device_type = 'router'`
+	}
+	query += ` GROUP BY r.day_date ORDER BY r.day_date ASC`
+
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return TrafficSummary{}, fmt.Errorf("query fallback device traffic: %w", err)
+	}
+	defer rows.Close()
+
+	var (
+		traffic TrafficSummary
+		rxSum   float64
+		txSum   float64
+		days    int
+	)
+	for rows.Next() {
+		var (
+			day      string
+			dayRxAvg float64
+			dayRxMax uint64
+			dayTxAvg float64
+			dayTxMax uint64
+		)
+		if err := rows.Scan(&day, &dayRxAvg, &dayRxMax, &dayTxAvg, &dayTxMax); err != nil {
+			return TrafficSummary{}, fmt.Errorf("scan fallback device traffic: %w", err)
+		}
+		if dayRxAvg == 0 && dayTxAvg == 0 && dayRxMax == 0 && dayTxMax == 0 {
+			continue
+		}
+		markActiveDay(day)
+		acc := ensureBucket(day)
+		acc.rxSum += dayRxAvg
+		acc.rxDays++
+		acc.txSum += dayTxAvg
+		acc.txDays++
+
+		rxSum += dayRxAvg
+		txSum += dayTxAvg
+		days++
+		if dayRxMax > traffic.MaxRxBps {
+			traffic.MaxRxBps = dayRxMax
+		}
+		if dayTxMax > traffic.MaxTxBps {
+			traffic.MaxTxBps = dayTxMax
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return TrafficSummary{}, fmt.Errorf("iterate fallback device traffic: %w", err)
 	}
 	if days > 0 {
 		traffic.AvgRxBps = uint64(rxSum / float64(days))

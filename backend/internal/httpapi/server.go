@@ -233,6 +233,7 @@ func (s *Server) Router() http.Handler {
 	v1.POST("/devices", s.authorize(rbac.PermissionDevicesManage), s.createDevice)
 	v1.GET("/devices/:id", s.authorize(rbac.PermissionDevicesView), s.getDevice)
 	v1.PUT("/devices/:id", s.authorize(rbac.PermissionDevicesManage), s.updateDevice)
+	v1.PATCH("/devices/:id/uplink", s.authorize(rbac.PermissionDevicesManage), s.updateDeviceUplink)
 	v1.DELETE("/devices/:id", s.authorize(rbac.PermissionDevicesManage), s.deleteDevice)
 	v1.POST("/devices/:id/test-connection", s.authorize(rbac.PermissionDevicesManage), s.testDeviceConnection)
 	v1.GET("/devices/:id/metrics", s.authorize(rbac.PermissionDevicesView), s.listDeviceMetrics)

@@ -104,6 +104,7 @@ type Device struct {
 	MikrotikPort        int            `json:"mikrotikPort"`
 	MikrotikUseTLS      bool           `json:"mikrotikUseTls"`
 	HasMikrotikPassword bool           `json:"hasMikrotikPassword"`
+	UplinkInterface     string         `json:"uplinkInterface"`
 	Status              Status         `json:"status"`
 	LastSeenAt          *time.Time     `json:"lastSeenAt"`
 	CreatedAt           time.Time      `json:"createdAt"`
@@ -122,6 +123,7 @@ type Input struct {
 	MikrotikPassword string         `json:"mikrotikPassword"`
 	MikrotikPort     int            `json:"mikrotikPort"`
 	MikrotikUseTLS   bool           `json:"mikrotikUseTls"`
+	UplinkInterface  string         `json:"uplinkInterface"`
 }
 
 // Normalize trims user input and applies defaults for optional fields.
@@ -130,6 +132,7 @@ func (in *Input) Normalize() {
 	in.IPAddress = strings.TrimSpace(in.IPAddress)
 	in.SNMPCommunity = strings.TrimSpace(in.SNMPCommunity)
 	in.MikrotikUsername = strings.TrimSpace(in.MikrotikUsername)
+	in.UplinkInterface = strings.TrimSpace(in.UplinkInterface)
 
 	if in.DeviceType == "" {
 		in.DeviceType = TypeRouter
@@ -205,6 +208,10 @@ func (in Input) Validate() error {
 		if in.MikrotikPort < 1 || in.MikrotikPort > 65535 {
 			fields["mikrotikPort"] = "Port koneksi harus antara 1–65535."
 		}
+	}
+
+	if len(in.UplinkInterface) > 128 {
+		fields["uplinkInterface"] = "Nama interface uplink maksimal 128 karakter."
 	}
 
 	if len(fields) > 0 {

@@ -22,7 +22,8 @@ export function deviceInputFromForm(form: FormData): DeviceInput {
 		mikrotikUsername: text(form, 'mikrotikUsername'),
 		mikrotikPassword: typeof password === 'string' ? password : '',
 		mikrotikPort: Number.isFinite(mikrotikPort) ? Math.trunc(mikrotikPort) : 0,
-		mikrotikUseTls: form.get('mikrotikUseTls') === 'on'
+		mikrotikUseTls: form.get('mikrotikUseTls') === 'on',
+		uplinkInterface: text(form, 'uplinkInterface')
 	};
 }
 

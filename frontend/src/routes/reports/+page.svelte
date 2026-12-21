@@ -20,6 +20,7 @@
 	let chartMetric = $state<ReportChartMetric>('incidents');
 
 	const report = $derived(data.report);
+	const canManageDevices = $derived((data.permissions ?? []).includes('devices.manage'));
 	const deviceInterfaces = $derived(
 		deviceId ? (data.interfacesByDevice?.[deviceId] ?? []) : []
 	);
@@ -467,15 +468,27 @@
 				<div>
 					<h2 class="card-title">Trafik Kapasitas &amp; Rekap Tugas NOC</h2>
 					<p class="card-subtitle">
-						{#if report.interfaceName}
-							Throughput interface <strong>{report.interfaceName}</strong> ({report.deviceName})
-							dan progres tugas NOC.
+						{#if report.traffic.sourceLabel}
+							Sumber bandwidth: <strong>{report.traffic.sourceLabel}</strong> (tidak diakumulasi).
 						{:else}
-							Throughput agregat perangkat dan progres penyelesaian pekerjaan NOC.
+							Throughput uplink jaringan dan progres penyelesaian pekerjaan NOC.
 						{/if}
 					</p>
 				</div>
-				<a class="btn small ghost no-print" href={resolve('/tasks')}>Buka Tugas NOC</a>
+				<div class="row-actions no-print">
+					{#if report.deviceId > 0 && report.interfaceName && canManageDevices}
+						{#if report.traffic.configuredUplink === report.interfaceName}
+							<span class="chip">✓ Uplink Utama</span>
+						{:else}
+							<form method="POST" action="?/setUplink">
+								<input type="hidden" name="deviceId" value={report.deviceId} />
+								<input type="hidden" name="interfaceName" value={report.interfaceName} />
+								<button class="btn small ghost" type="submit">Jadikan Uplink Utama</button>
+							</form>
+						{/if}
+					{/if}
+					<a class="btn small ghost" href={resolve('/tasks')}>Buka Tugas NOC</a>
+				</div>
 			</div>
 			<div class="report-kv-grid">
 				<div class="report-kv">

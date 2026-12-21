@@ -139,3 +139,26 @@ func TestReportableInterfaceFilterAndNaturalSort(t *testing.T) {
 		}
 	}
 }
+
+func TestPickAutoUplinkInterface(t *testing.T) {
+	// Router with bridge, distribution port, unused ISP port, and active ISP VLAN
+	routerCandidates := []UplinkCandidate{
+		{Name: "bridge-dist", MaxRxBps: 1_750_000_000, MaxTxBps: 1_690_000_000},
+		{Name: "ether2-distribusi", MaxRxBps: 1_720_000_000, MaxTxBps: 910_000_000},
+		{Name: "ether1-isp", MaxRxBps: 0, MaxTxBps: 0},
+		{Name: "vlan2345-PMY", MaxRxBps: 1_519_000_000, MaxTxBps: 245_000_000},
+		{Name: "vlan102-PPPOE", MaxRxBps: 116_000_000, MaxTxBps: 503_000_000},
+	}
+	if got := PickAutoUplinkInterface(routerCandidates); got != "vlan2345-PMY" {
+		t.Fatalf("expected vlan2345-PMY, got %q", got)
+	}
+
+	// OLT with ge uplink and epon customer ports
+	oltCandidates := []UplinkCandidate{
+		{Name: "epon 0/1/1", MaxRxBps: 34_000_000, MaxTxBps: 175_000_000},
+		{Name: "ge 0/0/1", MaxRxBps: 515_000_000, MaxTxBps: 133_000_000},
+	}
+	if got := PickAutoUplinkInterface(oltCandidates); got != "ge 0/0/1" {
+		t.Fatalf("expected ge 0/0/1, got %q", got)
+	}
+}

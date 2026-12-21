@@ -114,9 +114,11 @@
 			</small>
 		</div>
 		<div class="rpd-scope-item">
-			<span>Filter Interface</span>
-			<strong>{report.interfaceName || 'Semua Interface'}</strong>
-			<small>{report.interfaceName ? 'Trafik spesifik interface' : 'Agregat perangkat'}</small>
+			<span>Acuan Bandwidth</span>
+			<strong>{report.interfaceName || report.traffic.sourceLabel || 'Uplink Utama'}</strong>
+			<small>
+				{report.interfaceName ? 'Interface dipilih manual' : 'Throughput berbasis uplink (non-akumulasi)'}
+			</small>
 		</div>
 		<div class="rpd-scope-item">
 			<span>Volume Sampel</span>
@@ -306,10 +308,10 @@
 				<div class="rpd-panel-head">
 					<h3>Trafik Kapasitas &amp; Rekap Tugas NOC</h3>
 					<p>
-						{#if report.interfaceName}
-							Interface <strong>{report.interfaceName}</strong> ({report.deviceName})
+						{#if report.traffic.sourceLabel}
+							Sumber: <strong>{report.traffic.sourceLabel}</strong>
 						{:else}
-							Agregat throughput perangkat &amp; progres pekerjaan NOC
+							Throughput uplink &amp; progres pekerjaan NOC
 						{/if}
 					</p>
 				</div>

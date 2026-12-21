@@ -144,10 +144,23 @@ type StabilitySummary struct {
 }
 
 type TrafficSummary struct {
-	AvgRxBps uint64 `json:"avgRxBps"`
-	MaxRxBps uint64 `json:"maxRxBps"`
-	AvgTxBps uint64 `json:"avgTxBps"`
-	MaxTxBps uint64 `json:"maxTxBps"`
+	AvgRxBps         uint64 `json:"avgRxBps"`
+	MaxRxBps         uint64 `json:"maxRxBps"`
+	AvgTxBps         uint64 `json:"avgTxBps"`
+	MaxTxBps         uint64 `json:"maxTxBps"`
+	SourceLabel      string `json:"sourceLabel"`
+	SourceMode       string `json:"sourceMode"` // "interface" | "uplink_configured" | "uplink_auto" | "device_fallback"
+	ConfiguredUplink string `json:"configuredUplink,omitempty"`
+}
+
+// UplinkCandidate describes an active interface considered when auto-selecting
+// a device's primary uplink throughput port.
+type UplinkCandidate struct {
+	Name     string
+	MaxRxBps uint64
+	MaxTxBps uint64
+	AvgRxBps uint64
+	AvgTxBps uint64
 }
 
 type TaskSummary struct {
@@ -412,6 +425,7 @@ func RenderCSV(r Report) ([]byte, error) {
 		{"Subjek Flapping / Intermittent", fmt.Sprintf("%d / %d", r.Stability.FlappingSubjects, r.Stability.IntermittentSubjects)},
 		{"Trafik Download Rata-rata / Puncak (bps)", fmt.Sprintf("%d / %d", r.Traffic.AvgRxBps, r.Traffic.MaxRxBps)},
 		{"Trafik Upload Rata-rata / Puncak (bps)", fmt.Sprintf("%d / %d", r.Traffic.AvgTxBps, r.Traffic.MaxTxBps)},
+		{"Sumber Trafik Uplink", r.Traffic.SourceLabel},
 		{"Tugas NOC Selesai / Dibuat / Aktif / Lewat Tenggat", fmt.Sprintf("%d / %d / %d / %d", r.Tasks.CompletedInPeriod, r.Tasks.CreatedInPeriod, r.Tasks.ActiveNow, r.Tasks.OverdueNow)},
 		{},
 		{"TREN PERIODE", "Uptime (%)", "Latency (ms)", "Packet Loss (%)", "Avg PPPoE", "Max PPPoE", "Avg Hotspot", "Max Hotspot", "Insiden", "Avg Rx (bps)", "Avg Tx (bps)"},
@@ -472,6 +486,14 @@ func BuildSummaryMessage(r Report, brand string, at time.Time) string {
 	local := at.In(jakarta)
 	ts := fmt.Sprintf("%02d %s %d %02d.%02d WIB", local.Day(), shortMonths[local.Month()-1], local.Year(), local.Hour(), local.Minute())
 
+	trafficLine := fmt.Sprintf("📈 Trafik: Avg ↓ %s / ↑ %s · Puncak ↓ %s / ↑ %s",
+		formatBpsShort(r.Traffic.AvgRxBps), formatBpsShort(r.Traffic.AvgTxBps),
+		formatBpsShort(r.Traffic.MaxRxBps), formatBpsShort(r.Traffic.MaxTxBps),
+	)
+	if r.Traffic.SourceLabel != "" {
+		trafficLine += fmt.Sprintf(" (%s)", r.Traffic.SourceLabel)
+	}
+
 	lines := []string{
 		fmt.Sprintf("📊 [%s] Laporan Kualitas Jaringan NOC", brand),
 		fmt.Sprintf("📅 Periode: %s", r.Period.Label),
@@ -493,10 +515,7 @@ func BuildSummaryMessage(r Report, brand string, at time.Time) string {
 		fmt.Sprintf("⚡ Kestabilan: %d putus · rata-rata %.1f flapping/hari & %.1f intermittent/hari",
 			r.Stability.OfflineEvents, r.Stability.AvgDailyFlapping, r.Stability.AvgDailyIntermittent,
 		),
-		fmt.Sprintf("📈 Trafik: Avg ↓ %s / ↑ %s · Puncak ↓ %s / ↑ %s",
-			formatBpsShort(r.Traffic.AvgRxBps), formatBpsShort(r.Traffic.AvgTxBps),
-			formatBpsShort(r.Traffic.MaxRxBps), formatBpsShort(r.Traffic.MaxTxBps),
-		),
+		trafficLine,
 		fmt.Sprintf("✅ Tugas NOC: %d selesai periode ini · %d aktif (%d lewat tenggat)",
 			r.Tasks.CompletedInPeriod, r.Tasks.ActiveNow, r.Tasks.OverdueNow,
 		),
@@ -627,4 +646,66 @@ func naturalLess(a, b string) bool {
 		ib++
 	}
 	return len(la) < len(lb)
+}
+
+// PickAutoUplinkInterface chooses a single primary uplink interface for a
+// device when no explicit uplink_interface has been configured, avoiding
+// multi-port or cross-device traffic double-counting.
+func PickAutoUplinkInterface(candidates []UplinkCandidate) string {
+	bestFor := func(match func(UplinkCandidate) bool) string {
+		var bestName string
+		var bestPeak uint64
+		var bestAvg uint64
+		for _, c := range candidates {
+			peak := c.MaxRxBps + c.MaxTxBps
+			avg := c.AvgRxBps + c.AvgTxBps
+			if peak == 0 && avg == 0 {
+				continue
+			}
+			if !match(c) {
+				continue
+			}
+			if bestName == "" || peak > bestPeak || (peak == bestPeak && avg > bestAvg) {
+				bestName = c.Name
+				bestPeak = peak
+				bestAvg = avg
+			}
+		}
+		return bestName
+	}
+
+	uplinkHints := []string{
+		"isp", "wan", "uplink", "metro", "indihome", "astinet", "biznet",
+		"icon", "pmy", "gateway", "transit", "sfp", "xge", "ge ", "ge0", "ge1",
+	}
+	downlinkHints := []string{"distribusi", "hotspot", "pppoe", "mgmt", "-lan", "_lan", " lan", "epon", "gpon"}
+
+	isBridge := func(name string) bool {
+		return strings.HasPrefix(strings.ToLower(strings.TrimSpace(name)), "bridge")
+	}
+	isUplinkNamed := func(c UplinkCandidate) bool {
+		low := strings.ToLower(strings.TrimSpace(c.Name))
+		if isBridge(low) {
+			return false
+		}
+		for _, d := range downlinkHints {
+			if strings.Contains(low, d) {
+				return false
+			}
+		}
+		for _, h := range uplinkHints {
+			if strings.Contains(low, h) {
+				return true
+			}
+		}
+		return false
+	}
+
+	if picked := bestFor(isUplinkNamed); picked != "" {
+		return picked
+	}
+	if picked := bestFor(func(c UplinkCandidate) bool { return !isBridge(c.Name) }); picked != "" {
+		return picked
+	}
+	return bestFor(func(UplinkCandidate) bool { return true })
 }
