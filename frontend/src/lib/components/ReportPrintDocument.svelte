@@ -443,17 +443,19 @@
 		{:else}
 			<table class="rpd-table">
 				<colgroup>
-					<col style="width: 5%" />
-					<col style="width: 31%" />
-					<col style="width: 10%" />
-					<col style="width: 13%" />
-					<col style="width: 23%" />
+					<col style="width: 4%" />
+					<col style="width: 24%" />
 					<col style="width: 18%" />
+					<col style="width: 8%" />
+					<col style="width: 10%" />
+					<col style="width: 20%" />
+					<col style="width: 16%" />
 				</colgroup>
 				<thead>
 					<tr>
 						<th>#</th>
 						<th>Subjek &amp; Perangkat</th>
+						<th>MAC Address</th>
 						<th>Kategori</th>
 						<th>Tingkat</th>
 						<th>Frekuensi Transisi</th>
@@ -467,6 +469,9 @@
 							<td>
 								<span class="rpd-cell-main">{item.subjectName}</span>
 								<span class="rpd-subtext">{item.deviceName}</span>
+							</td>
+							<td class="mono" style="font-size: 8px; color: #334155;">
+								{item.macAddress || '—'}
 							</td>
 							<td><span class="rpd-pill neutral">{item.category.toUpperCase()}</span></td>
 							<td>

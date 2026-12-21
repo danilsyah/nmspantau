@@ -631,6 +631,7 @@
 						<tr>
 							<th>#</th>
 							<th>Subjek &amp; Perangkat</th>
+							<th>MAC Address</th>
 							<th>Kategori</th>
 							<th>Tingkat</th>
 							<th>Transisi (Putus / Pulih)</th>
@@ -647,6 +648,7 @@
 										<span class="onu-sub">{item.deviceName}</span>
 									</div>
 								</td>
+								<td class="mono">{item.macAddress || '—'}</td>
 								<td><span class="chip">{item.category.toUpperCase()}</span></td>
 								<td>
 									<span

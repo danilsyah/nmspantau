@@ -1288,7 +1288,84 @@ func (s *MySQLStore) loadStabilityMetrics(
 	stab.AvgDailyInfraFlapping = round1(float64(infraFlappingDays) / float64(activeDays))
 	stab.AvgDailyInfraIntermittent = round1(float64(infraIntermittentDays) / float64(activeDays))
 	stab.TopUnstable = sortTopUnstable(candidates, 10)
+	s.enrichUnstableIdentifiers(ctx, stab.TopUnstable)
 	return stab, nil
+}
+
+// enrichUnstableIdentifiers populates MACAddress for ONU rows (from olt_onus)
+// and PPPoE/interface rows (Caller ID MAC from network_interface_latest).
+func (s *MySQLStore) enrichUnstableIdentifiers(ctx context.Context, items []UnstableSubject) {
+	if len(items) == 0 {
+		return
+	}
+
+	var onuClauses []string
+	var onuArgs []any
+	var ifClauses []string
+	var ifArgs []any
+
+	for _, it := range items {
+		if it.Category == "onu" {
+			onuClauses = append(onuClauses, `(device_id = ? AND onu_key = ?)`)
+			onuArgs = append(onuArgs, it.DeviceID, it.SubjectKey)
+		} else {
+			ifClauses = append(ifClauses, `(device_id = ? AND interface_name = ?)`)
+			ifArgs = append(ifArgs, it.DeviceID, it.SubjectKey)
+		}
+	}
+
+	onuMACs := make(map[string]string)
+	if len(onuClauses) > 0 {
+		rows, err := s.db.QueryContext(ctx,
+			`SELECT device_id, onu_key, COALESCE(mac_address, '')
+			 FROM olt_onus
+			 WHERE `+strings.Join(onuClauses, ` OR `),
+			onuArgs...,
+		)
+		if err == nil {
+			defer rows.Close()
+			for rows.Next() {
+				var devID int64
+				var key, mac string
+				if err := rows.Scan(&devID, &key, &mac); err == nil {
+					if m := strings.ToUpper(strings.TrimSpace(mac)); m != "" {
+						onuMACs[fmt.Sprintf("%d:%s", devID, key)] = m
+					}
+				}
+			}
+		}
+	}
+
+	ifMACs := make(map[string]string)
+	if len(ifClauses) > 0 {
+		rows, err := s.db.QueryContext(ctx,
+			`SELECT device_id, interface_name, COALESCE(caller_id, '')
+			 FROM network_interface_latest
+			 WHERE `+strings.Join(ifClauses, ` OR `),
+			ifArgs...,
+		)
+		if err == nil {
+			defer rows.Close()
+			for rows.Next() {
+				var devID int64
+				var name, callerID string
+				if err := rows.Scan(&devID, &name, &callerID); err == nil {
+					if m := strings.ToUpper(strings.TrimSpace(callerID)); m != "" {
+						ifMACs[fmt.Sprintf("%d:%s", devID, name)] = m
+					}
+				}
+			}
+		}
+	}
+
+	for i := range items {
+		k := fmt.Sprintf("%d:%s", items[i].DeviceID, items[i].SubjectKey)
+		if items[i].Category == "onu" {
+			items[i].MACAddress = onuMACs[k]
+		} else {
+			items[i].MACAddress = ifMACs[k]
+		}
+	}
 }
 
 func (s *MySQLStore) loadTaskSummary(ctx context.Context, period ResolvedPeriod, deviceID int64, now time.Time) (TaskSummary, error) {

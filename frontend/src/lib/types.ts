@@ -616,6 +616,7 @@ export interface ReportUnstableSubject {
 	category: 'pppoe' | 'onu' | 'interface';
 	subjectKey: string;
 	subjectName: string;
+	macAddress?: string;
 	transitions: number;
 	peakDailyTransitions?: number;
 	offlineCount: number;

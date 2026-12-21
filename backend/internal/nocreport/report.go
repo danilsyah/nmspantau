@@ -120,6 +120,7 @@ type UnstableSubject struct {
 	Category             string    `json:"category"` // pppoe, onu, interface
 	SubjectKey           string    `json:"subjectKey"`
 	SubjectName          string    `json:"subjectName"`
+	MACAddress           string    `json:"macAddress,omitempty"`
 	Transitions          int       `json:"transitions"`
 	PeakDailyTransitions int       `json:"peakDailyTransitions"`
 	OfflineCount         int       `json:"offlineCount"`
@@ -461,12 +462,13 @@ func RenderCSV(r Report) ([]byte, error) {
 
 	rows = append(rows,
 		[]string{},
-		[]string{"TOP SUBJEK PALING SERING BERMASALAH", "Perangkat", "Kategori", "Tingkat", "Transisi", "Putus", "Pulih"},
+		[]string{"TOP SUBJEK PALING SERING BERMASALAH", "Perangkat", "MAC Address", "Kategori", "Tingkat", "Transisi", "Putus", "Pulih"},
 	)
 	for _, s := range r.Stability.TopUnstable {
 		rows = append(rows, []string{
 			s.SubjectName,
 			s.DeviceName,
+			s.MACAddress,
 			strings.ToUpper(s.Category),
 			s.Severity,
 			strconv.Itoa(s.Transitions),
