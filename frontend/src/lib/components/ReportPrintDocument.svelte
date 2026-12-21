@@ -19,6 +19,10 @@
 
 	let { report, appName, chartMetric, printedBy = 'Tim NOC' }: Props = $props();
 
+	const brandDisplay = $derived(
+		appName.trim().toUpperCase().endsWith('NMS') ? appName.trim() : `${appName.trim()} NMS`
+	);
+
 	const modeLabel = $derived(
 		report.period.mode === 'yearly'
 			? 'Laporan Tahunan'
@@ -429,8 +433,8 @@
 					<col style="width: 5%" />
 					<col style="width: 31%" />
 					<col style="width: 10%" />
-					<col style="width: 12%" />
-					<col style="width: 24%" />
+					<col style="width: 13%" />
+					<col style="width: 23%" />
 					<col style="width: 18%" />
 				</colgroup>
 				<thead>
@@ -446,9 +450,9 @@
 				<tbody>
 					{#each report.stability.topUnstable as item, idx (`${item.deviceId}-${item.subjectKey}`)}
 						<tr>
-							<td class="mono">{idx + 1}</td>
+							<td class="rpd-idx">{idx + 1}</td>
 							<td>
-								<strong>{item.subjectName}</strong>
+								<span class="rpd-cell-main">{item.subjectName}</span>
 								<span class="rpd-subtext">{item.deviceName}</span>
 							</td>
 							<td><span class="rpd-pill neutral">{item.category.toUpperCase()}</span></td>
@@ -469,11 +473,16 @@
 											: 'Tidak Stabil'}
 								</span>
 							</td>
-							<td class="mono">
-								<strong>{item.transitions}x</strong> ({item.offlineCount} putus · {item.onlineCount}
-								pulih{#if (item.peakDailyTransitions ?? 0) > 0}
-									· puncak {item.peakDailyTransitions}x/hr
-								{/if})
+							<td>
+								<span class="rpd-cell-main mono">
+									{item.transitions}x
+									{#if (item.peakDailyTransitions ?? 0) > 0}
+										<span class="rpd-cell-peak">· puncak {item.peakDailyTransitions}x/hr</span>
+									{/if}
+								</span>
+								<span class="rpd-subtext">
+									{item.offlineCount} putus · {item.onlineCount} pulih
+								</span>
 							</td>
 							<td class="num">{formatShortDateTime(item.lastEventAt)} WIB</td>
 						</tr>
@@ -502,7 +511,7 @@
 			</div>
 		</div>
 		<div class="rpd-doc-foot">
-			<span>{appName} NMS · Laporan Resmi Kualitas Jaringan NOC</span>
+			<span>{brandDisplay} · Laporan Resmi Kualitas Jaringan NOC</span>
 			<span>Periode {report.period.label} · Dicetak {formatDateTime(report.generatedAt)}</span>
 		</div>
 	</footer>
