@@ -17,6 +17,7 @@ export interface Device {
 	mikrotikUseTls: boolean;
 	hasMikrotikPassword: boolean;
 	uplinkInterface?: string;
+	uplinkInterfaces?: string[];
 	status: DeviceStatus;
 	lastSeenAt: string | null;
 	createdAt: string;
@@ -36,6 +37,7 @@ export interface DeviceInput {
 	mikrotikPort: number;
 	mikrotikUseTls: boolean;
 	uplinkInterface?: string;
+	uplinkInterfaces?: string[];
 }
 
 export interface DeviceFilters {
@@ -637,6 +639,16 @@ export interface ReportStability {
 	topUnstable: ReportUnstableSubject[];
 }
 
+export interface ReportUplinkTrafficItem {
+	deviceId: number;
+	deviceName: string;
+	interfaceName: string;
+	avgRxBps: number;
+	maxRxBps: number;
+	avgTxBps: number;
+	maxTxBps: number;
+}
+
 export interface ReportTraffic {
 	avgRxBps: number;
 	maxRxBps: number;
@@ -645,6 +657,8 @@ export interface ReportTraffic {
 	sourceLabel?: string;
 	sourceMode?: 'interface' | 'uplink_configured' | 'uplink_auto' | 'device_fallback';
 	configuredUplink?: string;
+	configuredUplinks?: string[];
+	uplinkBreakdown?: ReportUplinkTrafficItem[];
 }
 
 export interface ReportTaskSummary {

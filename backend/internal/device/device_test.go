@@ -174,3 +174,32 @@ func TestInputValidate(t *testing.T) {
 		})
 	}
 }
+
+func TestMultiUplinkNormalizeAndValidate(t *testing.T) {
+	in := Input{
+		Name:            "RO-X86",
+		DeviceType:      TypeRouter,
+		ConnectionType:  ConnectionSNMP,
+		IPAddress:       "10.0.0.1",
+		SNMPCommunity:   "public",
+		UplinkInterface: " vlan2345-PMY , ether3 ; VLAN2345-PMY , ether1-isp ",
+	}
+	in.Normalize()
+
+	if in.UplinkInterface != "vlan2345-PMY,ether3,ether1-isp" {
+		t.Fatalf("unexpected joined uplinks: %q", in.UplinkInterface)
+	}
+	if len(in.UplinkInterfaces) != 3 {
+		t.Fatalf("expected 3 deduplicated uplinks, got %v", in.UplinkInterfaces)
+	}
+	if err := in.Validate(); err != nil {
+		t.Fatalf("expected valid multi-uplink input, got %v", err)
+	}
+
+	// Exceeding max 10 uplinks should fail validation
+	in.UplinkInterfaces = []string{"e1", "e2", "e3", "e4", "e5", "e6", "e7", "e8", "e9", "e10", "e11"}
+	in.Normalize()
+	if err := in.Validate(); err == nil {
+		t.Fatal("expected validation error for > 10 uplinks")
+	}
+}

@@ -21,6 +21,12 @@
 
 	const report = $derived(data.report);
 	const canManageDevices = $derived((data.permissions ?? []).includes('devices.manage'));
+	const isCurrentInterfaceUplink = $derived.by(() => {
+		const target = report?.interfaceName?.trim().toLowerCase();
+		if (!target) return false;
+		const list = report?.traffic.configuredUplinks ?? [];
+		return list.some((u) => u.trim().toLowerCase() === target);
+	});
 	const deviceInterfaces = $derived(
 		deviceId ? (data.interfacesByDevice?.[deviceId] ?? []) : []
 	);
@@ -477,13 +483,20 @@
 				</div>
 				<div class="row-actions no-print">
 					{#if report.deviceId > 0 && report.interfaceName && canManageDevices}
-						{#if report.traffic.configuredUplink === report.interfaceName}
-							<span class="chip">✓ Uplink Utama</span>
+						{#if isCurrentInterfaceUplink}
+							<span class="chip">✓ Uplink Aktif</span>
+							<form method="POST" action="?/setUplink">
+								<input type="hidden" name="deviceId" value={report.deviceId} />
+								<input type="hidden" name="interfaceName" value={report.interfaceName} />
+								<input type="hidden" name="uplinkAction" value="remove" />
+								<button class="btn small ghost" type="submit">Hapus Uplink</button>
+							</form>
 						{:else}
 							<form method="POST" action="?/setUplink">
 								<input type="hidden" name="deviceId" value={report.deviceId} />
 								<input type="hidden" name="interfaceName" value={report.interfaceName} />
-								<button class="btn small ghost" type="submit">Jadikan Uplink Utama</button>
+								<input type="hidden" name="uplinkAction" value="add" />
+								<button class="btn small ghost" type="submit">+ Tambah ke Uplink</button>
 							</form>
 						{/if}
 					{/if}
@@ -512,6 +525,29 @@
 					<small>{report.tasks.overdueNow} melewati tenggat waktu</small>
 				</div>
 			</div>
+			{#if (report.traffic.uplinkBreakdown?.length ?? 0) > 1}
+				<div class="uplink-breakdown">
+					<span class="uplink-breakdown-title">
+						Rincian per Uplink ({report.traffic.uplinkBreakdown?.length} jalur)
+					</span>
+					<div class="uplink-breakdown-list">
+						{#each report.traffic.uplinkBreakdown ?? [] as item (`${item.deviceId}-${item.interfaceName}`)}
+							<div class="uplink-breakdown-row">
+								<span class="uplink-breakdown-name">
+									<strong class="mono">{item.interfaceName}</strong>
+									<small>{item.deviceName}</small>
+								</span>
+								<span class="uplink-breakdown-rates mono">
+									↓ {formatBps(item.avgRxBps)}
+									<small>(max {formatBps(item.maxRxBps)})</small>
+									· ↑ {formatBps(item.avgTxBps)}
+									<small>(max {formatBps(item.maxTxBps)})</small>
+								</span>
+							</div>
+						{/each}
+					</div>
+				</div>
+			{/if}
 		</section>
 	</div>
 

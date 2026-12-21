@@ -143,14 +143,26 @@ type StabilitySummary struct {
 	TopUnstable               []UnstableSubject `json:"topUnstable"`
 }
 
+type UplinkTrafficItem struct {
+	DeviceID      int64  `json:"deviceId"`
+	DeviceName    string `json:"deviceName"`
+	InterfaceName string `json:"interfaceName"`
+	AvgRxBps      uint64 `json:"avgRxBps"`
+	MaxRxBps      uint64 `json:"maxRxBps"`
+	AvgTxBps      uint64 `json:"avgTxBps"`
+	MaxTxBps      uint64 `json:"maxTxBps"`
+}
+
 type TrafficSummary struct {
-	AvgRxBps         uint64 `json:"avgRxBps"`
-	MaxRxBps         uint64 `json:"maxRxBps"`
-	AvgTxBps         uint64 `json:"avgTxBps"`
-	MaxTxBps         uint64 `json:"maxTxBps"`
-	SourceLabel      string `json:"sourceLabel"`
-	SourceMode       string `json:"sourceMode"` // "interface" | "uplink_configured" | "uplink_auto" | "device_fallback"
-	ConfiguredUplink string `json:"configuredUplink,omitempty"`
+	AvgRxBps          uint64              `json:"avgRxBps"`
+	MaxRxBps          uint64              `json:"maxRxBps"`
+	AvgTxBps          uint64              `json:"avgTxBps"`
+	MaxTxBps          uint64              `json:"maxTxBps"`
+	SourceLabel       string              `json:"sourceLabel"`
+	SourceMode        string              `json:"sourceMode"` // "interface" | "uplink_configured" | "uplink_auto" | "device_fallback"
+	ConfiguredUplink  string              `json:"configuredUplink,omitempty"`
+	ConfiguredUplinks []string            `json:"configuredUplinks,omitempty"`
+	UplinkBreakdown   []UplinkTrafficItem `json:"uplinkBreakdown,omitempty"`
 }
 
 // UplinkCandidate describes an active interface considered when auto-selecting

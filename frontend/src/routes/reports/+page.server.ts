@@ -202,14 +202,24 @@ export const actions: Actions = {
 		const form = await request.formData();
 		const deviceId = Number(str(form, 'deviceId'));
 		const interfaceName = str(form, 'interfaceName');
+		const actionMode = str(form, 'uplinkAction') || 'add';
 		if (!Number.isFinite(deviceId) || deviceId < 1 || !interfaceName) {
 			return fail(400, { error: 'Pilih perangkat dan interface terlebih dahulu.' });
 		}
 
 		try {
-			const updated = await updateDeviceUplink(deviceId, interfaceName);
+			const updated = await updateDeviceUplink(
+				deviceId,
+				actionMode === 'remove' ? { remove: interfaceName } : { add: interfaceName }
+			);
+			const activeList = updated.uplinkInterfaces?.length
+				? updated.uplinkInterfaces.join(' + ')
+				: 'otomatis';
 			return {
-				notice: `Interface ${interfaceName} disimpan sebagai uplink utama ${updated.name}.`
+				notice:
+					actionMode === 'remove'
+						? `Interface ${interfaceName} dihapus dari uplink ${updated.name} (aktif: ${activeList}).`
+						: `Interface ${interfaceName} ditambahkan ke uplink ${updated.name} (aktif: ${activeList}).`
 			};
 		} catch (err) {
 			if (err instanceof ApiError) {

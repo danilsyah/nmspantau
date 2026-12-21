@@ -341,6 +341,19 @@
 						<small>{report.tasks.overdueNow} melewati tenggat</small>
 					</div>
 				</div>
+				{#if (report.traffic.uplinkBreakdown?.length ?? 0) > 1}
+					<div class="rpd-uplink-breakdown">
+						<div class="rpd-uplink-head">Rincian per Uplink</div>
+						{#each report.traffic.uplinkBreakdown ?? [] as item (`${item.deviceId}-${item.interfaceName}`)}
+							<div class="rpd-uplink-row">
+								<span class="mono"><strong>{item.interfaceName}</strong> ({item.deviceName})</span>
+								<span class="mono">
+									↓ {formatBps(item.avgRxBps)} · ↑ {formatBps(item.avgTxBps)}
+								</span>
+							</div>
+						{/each}
+					</div>
+				{/if}
 			</div>
 		</div>
 	</section>

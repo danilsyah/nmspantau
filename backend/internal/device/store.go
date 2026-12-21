@@ -248,6 +248,7 @@ func scanDevice(s scanner) (Device, error) {
 		return Device{}, err
 	}
 	item.HasMikrotikPassword = item.MikrotikPassword != ""
+	item.UplinkInterfaces = ParseUplinkInterfaces(item.UplinkInterface)
 	if lastSeen.Valid {
 		value := lastSeen.Time
 		item.LastSeenAt = &value

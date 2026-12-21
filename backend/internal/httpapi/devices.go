@@ -129,17 +129,13 @@ func (s *Server) updateDeviceUplink(c *gin.Context) {
 	}
 
 	var payload struct {
-		UplinkInterface string `json:"uplinkInterface"`
+		UplinkInterface  *string  `json:"uplinkInterface"`
+		UplinkInterfaces []string `json:"uplinkInterfaces"`
+		Add              string   `json:"add"`
+		Remove           string   `json:"remove"`
 	}
 	if err := c.ShouldBindJSON(&payload); err != nil {
 		writeError(c, http.StatusBadRequest, "invalid_json", "Body permintaan harus JSON yang valid.", nil)
-		return
-	}
-	iface := strings.TrimSpace(payload.UplinkInterface)
-	if len(iface) > 128 {
-		writeError(c, http.StatusUnprocessableEntity, "validation_error", "Nama interface uplink maksimal 128 karakter.", map[string]string{
-			"uplinkInterface": "Maksimal 128 karakter.",
-		})
 		return
 	}
 
@@ -147,6 +143,26 @@ func (s *Server) updateDeviceUplink(c *gin.Context) {
 	if err != nil {
 		s.writeStoreError(c, err)
 		return
+	}
+
+	var next []string
+	switch {
+	case strings.TrimSpace(payload.Add) != "":
+		next = append(device.ParseUplinkInterfaces(existing.UplinkInterface), strings.TrimSpace(payload.Add))
+		next = device.NormalizeUplinkSlice(next)
+	case strings.TrimSpace(payload.Remove) != "":
+		target := strings.ToLower(strings.TrimSpace(payload.Remove))
+		for _, cur := range device.ParseUplinkInterfaces(existing.UplinkInterface) {
+			if strings.ToLower(cur) != target {
+				next = append(next, cur)
+			}
+		}
+	case payload.UplinkInterfaces != nil:
+		next = device.NormalizeUplinkSlice(payload.UplinkInterfaces)
+	case payload.UplinkInterface != nil:
+		next = device.ParseUplinkInterfaces(*payload.UplinkInterface)
+	default:
+		next = device.ParseUplinkInterfaces(existing.UplinkInterface)
 	}
 
 	input := device.Input{
@@ -161,8 +177,14 @@ func (s *Server) updateDeviceUplink(c *gin.Context) {
 		MikrotikPassword: existing.MikrotikPassword,
 		MikrotikPort:     existing.MikrotikPort,
 		MikrotikUseTLS:   existing.MikrotikUseTLS,
-		UplinkInterface:  iface,
+		UplinkInterfaces: next,
 	}
+	input.Normalize()
+	if err := input.Validate(); err != nil {
+		s.writeValidationError(c, err)
+		return
+	}
+
 	updated, err := s.devices.Update(c.Request.Context(), id, input)
 	if err != nil {
 		s.writeStoreError(c, err)

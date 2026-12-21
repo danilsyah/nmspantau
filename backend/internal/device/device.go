@@ -105,6 +105,7 @@ type Device struct {
 	MikrotikUseTLS      bool           `json:"mikrotikUseTls"`
 	HasMikrotikPassword bool           `json:"hasMikrotikPassword"`
 	UplinkInterface     string         `json:"uplinkInterface"`
+	UplinkInterfaces    []string       `json:"uplinkInterfaces"`
 	Status              Status         `json:"status"`
 	LastSeenAt          *time.Time     `json:"lastSeenAt"`
 	CreatedAt           time.Time      `json:"createdAt"`
@@ -124,6 +125,40 @@ type Input struct {
 	MikrotikPort     int            `json:"mikrotikPort"`
 	MikrotikUseTLS   bool           `json:"mikrotikUseTls"`
 	UplinkInterface  string         `json:"uplinkInterface"`
+	UplinkInterfaces []string       `json:"uplinkInterfaces"`
+}
+
+// ParseUplinkInterfaces splits a comma/semicolon/newline-separated uplink list
+// into trimmed, deduplicated interface names while preserving insertion order.
+func ParseUplinkInterfaces(raw string) []string {
+	parts := strings.FieldsFunc(raw, func(r rune) bool {
+		return r == ',' || r == ';' || r == '\n' || r == '\r'
+	})
+	return NormalizeUplinkSlice(parts)
+}
+
+// NormalizeUplinkSlice trims and deduplicates interface names case-insensitively.
+func NormalizeUplinkSlice(items []string) []string {
+	out := make([]string, 0, len(items))
+	seen := make(map[string]struct{}, len(items))
+	for _, raw := range items {
+		name := strings.TrimSpace(raw)
+		if name == "" {
+			continue
+		}
+		key := strings.ToLower(name)
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, name)
+	}
+	return out
+}
+
+// JoinUplinkInterfaces canonicalizes a slice of uplink names for DB persistence.
+func JoinUplinkInterfaces(items []string) string {
+	return strings.Join(NormalizeUplinkSlice(items), ",")
 }
 
 // Normalize trims user input and applies defaults for optional fields.
@@ -132,7 +167,13 @@ func (in *Input) Normalize() {
 	in.IPAddress = strings.TrimSpace(in.IPAddress)
 	in.SNMPCommunity = strings.TrimSpace(in.SNMPCommunity)
 	in.MikrotikUsername = strings.TrimSpace(in.MikrotikUsername)
-	in.UplinkInterface = strings.TrimSpace(in.UplinkInterface)
+	if len(in.UplinkInterfaces) > 0 {
+		in.UplinkInterfaces = NormalizeUplinkSlice(in.UplinkInterfaces)
+		in.UplinkInterface = strings.Join(in.UplinkInterfaces, ",")
+	} else {
+		in.UplinkInterfaces = ParseUplinkInterfaces(in.UplinkInterface)
+		in.UplinkInterface = strings.Join(in.UplinkInterfaces, ",")
+	}
 
 	if in.DeviceType == "" {
 		in.DeviceType = TypeRouter
@@ -210,8 +251,17 @@ func (in Input) Validate() error {
 		}
 	}
 
-	if len(in.UplinkInterface) > 128 {
-		fields["uplinkInterface"] = "Nama interface uplink maksimal 128 karakter."
+	if len(in.UplinkInterfaces) > 10 {
+		fields["uplinkInterface"] = "Maksimal 10 interface uplink per perangkat."
+	} else if len(in.UplinkInterface) > 512 {
+		fields["uplinkInterface"] = "Total panjang daftar interface uplink maksimal 512 karakter."
+	} else {
+		for _, iface := range in.UplinkInterfaces {
+			if len(iface) > 128 {
+				fields["uplinkInterface"] = "Setiap nama interface uplink maksimal 128 karakter."
+				break
+			}
+		}
 	}
 
 	if len(fields) > 0 {

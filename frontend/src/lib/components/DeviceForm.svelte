@@ -1,4 +1,5 @@
 <script lang="ts">
+	import UplinkPicker from '#lib/components/UplinkPicker.svelte';
 	import {
 		CONNECTION_TYPE_OPTIONS,
 		DEVICE_TYPE_OPTIONS,
@@ -277,30 +278,14 @@
 	{/if}
 
 	<div class="field" style="grid-column: 1 / -1;" class:has-error={Boolean(fields.uplinkInterface)}>
-		<label for="device-uplink">Interface Uplink Utama (opsional)</label>
-		<input
-			id="device-uplink"
+		<span class="field-label">Interface Uplink (opsional, bisa lebih dari 1)</span>
+		<UplinkPicker
 			name="uplinkInterface"
-			list={interfaceOptions.length > 0 ? 'device-uplink-options' : undefined}
 			value={values.uplinkInterface ?? ''}
-			placeholder="Contoh: vlan2345-PMY, ether1-isp, sfp-sfpplus2, atau ge 0/0/1"
-			maxlength="128"
-			autocomplete="off"
+			values={values.uplinkInterfaces}
+			options={interfaceOptions}
+			error={fields.uplinkInterface}
 		/>
-		{#if interfaceOptions.length > 0}
-			<datalist id="device-uplink-options">
-				{#each interfaceOptions as iface (iface)}
-					<option value={iface}></option>
-				{/each}
-			</datalist>
-		{/if}
-		<p class="field-hint">
-			Dipakai sebagai acuan throughput bandwidth Laporan NOC agar trafik tidak terakumulasi antar
-			port. Kosongkan untuk deteksi otomatis.
-		</p>
-		{#if fields.uplinkInterface}
-			<p class="field-error">{fields.uplinkInterface}</p>
-		{/if}
 	</div>
 
 	<div class="form-actions">

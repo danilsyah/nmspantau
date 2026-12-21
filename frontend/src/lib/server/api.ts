@@ -153,12 +153,23 @@ export async function updateDevice(id: number, input: DeviceInput): Promise<Devi
 	return payload.data;
 }
 
-export async function updateDeviceUplink(id: number, uplinkInterface: string): Promise<Device> {
-	const payload = await request<{ data: Device }>(`/api/v1/devices/${id}/uplink`, {
+export async function updateDeviceUplink(
+	id: number,
+	payload:
+		| string
+		| {
+				uplinkInterface?: string;
+				uplinkInterfaces?: string[];
+				add?: string;
+				remove?: string;
+		  }
+): Promise<Device> {
+	const body = typeof payload === 'string' ? { uplinkInterface: payload } : payload;
+	const res = await request<{ data: Device }>(`/api/v1/devices/${id}/uplink`, {
 		method: 'PATCH',
-		body: JSON.stringify({ uplinkInterface })
+		body: JSON.stringify(body)
 	});
-	return payload.data;
+	return res.data;
 }
 
 export async function deleteDevice(id: number): Promise<void> {
