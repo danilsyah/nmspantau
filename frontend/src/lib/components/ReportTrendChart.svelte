@@ -1,8 +1,6 @@
 <script lang="ts">
 	import { formatBps } from '#lib/format';
-	import type { ReportTrendBucket } from '#lib/types';
-
-	export type ReportChartMetric = 'incidents' | 'subscribers' | 'latency' | 'traffic';
+	import type { ReportChartMetric, ReportTrendBucket } from '#lib/types';
 
 	let {
 		series,

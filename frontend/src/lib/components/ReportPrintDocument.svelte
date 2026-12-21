@@ -1,0 +1,507 @@
+<script lang="ts">
+	import '#lib/styles/report-print.css';
+	import ReportTrendChart from '#lib/components/ReportTrendChart.svelte';
+	import {
+		formatBps,
+		formatDateTime,
+		formatLatency,
+		formatPercent,
+		formatShortDateTime
+	} from '#lib/format';
+	import type { NOCReport, ReportChartMetric } from '#lib/types';
+
+	interface Props {
+		report: NOCReport;
+		appName: string;
+		chartMetric: ReportChartMetric;
+		printedBy?: string;
+	}
+
+	let { report, appName, chartMetric, printedBy = 'Tim NOC' }: Props = $props();
+
+	const modeLabel = $derived(
+		report.period.mode === 'yearly'
+			? 'Laporan Tahunan'
+			: report.period.mode === 'monthly'
+				? 'Laporan Bulanan'
+				: 'Laporan Rentang Tanggal'
+	);
+
+	const chartMetricLabel = $derived(
+		chartMetric === 'incidents'
+			? 'Insiden Putus'
+			: chartMetric === 'subscribers'
+				? 'Pelanggan Aktif (PPPoE & Hotspot)'
+				: chartMetric === 'latency'
+					? 'Latency & SLA Internet'
+					: report.interfaceName
+						? `Trafik Interface ${report.interfaceName}`
+						: 'Trafik Kapasitas Jaringan'
+	);
+
+	function pillarTone(score: number): 'good' | 'warn' | 'bad' {
+		if (score >= 85) return 'good';
+		if (score >= 65) return 'warn';
+		return 'bad';
+	}
+
+	function gradeClass(grade: string): string {
+		return `grade-${grade.toLowerCase()}`;
+	}
+
+	function lossTone(loss: number | null): 'good' | 'warn' | 'bad' {
+		if (loss === null) return 'good';
+		if (loss <= 1) return 'good';
+		if (loss <= 3) return 'warn';
+		return 'bad';
+	}
+
+	const uptimeTone = $derived(
+		(report.internet.deviceUptimePct ?? 100) >= 99
+			? 'good'
+			: (report.internet.deviceUptimePct ?? 100) >= 95
+				? 'warn'
+				: 'bad'
+	);
+</script>
+
+<article class="report-print-doc" aria-label="Dokumen cetak laporan NOC">
+	<header class="rpd-header">
+		<div class="rpd-brand">
+			<div class="rpd-logo" aria-hidden="true">
+				<svg
+					width="20"
+					height="20"
+					viewBox="0 0 24 24"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="2"
+					stroke-linecap="round"
+					stroke-linejoin="round"
+				>
+					<circle cx="12" cy="5" r="2.2" />
+					<circle cx="6" cy="18" r="2.2" />
+					<circle cx="18" cy="18" r="2.2" />
+					<path d="M12 7.2V12m0 0-4.6 4.4M12 12l4.6 4.4" />
+				</svg>
+			</div>
+			<div>
+				<p class="rpd-eyebrow">Network Operations Center · {modeLabel}</p>
+				<h1 class="rpd-title">Laporan Kualitas &amp; Operasional Jaringan</h1>
+				<p class="rpd-subtitle">{appName} · Network Monitoring System</p>
+			</div>
+		</div>
+		<div class="rpd-doc-meta">
+			<div>Dicetak: <strong>{formatDateTime(report.generatedAt)}</strong></div>
+			<div>Disusun oleh: <strong>{printedBy}</strong></div>
+			<div>Status: <strong>Grade {report.health.grade} ({report.health.label})</strong></div>
+		</div>
+	</header>
+
+	<section class="rpd-scope-bar" aria-label="Metadata cakupan laporan">
+		<div class="rpd-scope-item">
+			<span>Periode Laporan</span>
+			<strong>{report.period.label}</strong>
+			<small class="mono">{report.period.fromDate} s/d {report.period.toDate}</small>
+		</div>
+		<div class="rpd-scope-item">
+			<span>Cakupan Perangkat</span>
+			<strong>{report.deviceName || 'Semua Perangkat'}</strong>
+			<small>
+				{(report.internet.pingSources?.length ?? 0) > 0
+					? `Ping Router: ${report.internet.pingSources?.join(', ')}`
+					: 'Polling perangkat aktif'}
+			</small>
+		</div>
+		<div class="rpd-scope-item">
+			<span>Filter Interface</span>
+			<strong>{report.interfaceName || 'Semua Interface'}</strong>
+			<small>{report.interfaceName ? 'Trafik spesifik interface' : 'Agregat perangkat'}</small>
+		</div>
+		<div class="rpd-scope-item">
+			<span>Volume Sampel</span>
+			<strong>{report.internet.totalSamples.toLocaleString('id-ID')} polling</strong>
+			<small>
+				{report.internet.totalPingChecks.toLocaleString('id-ID')} cek ping · {report.stability
+					.activeDays ?? 1} hari aktif
+			</small>
+		</div>
+	</section>
+
+	<section class="rpd-section">
+		<div class="rpd-sec-head">
+			<h2 class="rpd-sec-title">1. Ringkasan Eksekutif &amp; Skor Kesehatan</h2>
+			<p class="rpd-sec-note">Penilaian komposit 4 pilar operasional jaringan (skala 0–100)</p>
+		</div>
+
+		<div class="rpd-health-card">
+			<div class="rpd-score-left">
+				<div class={`rpd-grade ${gradeClass(report.health.grade)}`}>
+					{report.health.grade}
+				</div>
+				<div class="rpd-score-meta">
+					<span class="rpd-score-eyebrow">Skor Kesehatan</span>
+					<span class="rpd-score-value">{report.health.score.toFixed(1)}<span>/100</span></span>
+					<span class="rpd-score-status">{report.health.label}</span>
+				</div>
+			</div>
+
+			<div class="rpd-pillars">
+				<div class="rpd-pillar">
+					<div class="rpd-pillar-top">
+						<span>Ketersediaan Perangkat</span>
+						<strong>{report.health.breakdown.availability.toFixed(1)}</strong>
+					</div>
+					<div class="rpd-bar-track">
+						<div
+							class={`rpd-bar-fill ${pillarTone(report.health.breakdown.availability)}`}
+							style={`width: ${report.health.breakdown.availability}%`}
+						></div>
+					</div>
+					<span class="rpd-pillar-note">
+						Uptime {formatPercent(report.internet.deviceUptimePct)}
+					</span>
+				</div>
+
+				<div class="rpd-pillar">
+					<div class="rpd-pillar-top">
+						<span>Kualitas Internet</span>
+						<strong>{report.health.breakdown.internet.toFixed(1)}</strong>
+					</div>
+					<div class="rpd-bar-track">
+						<div
+							class={`rpd-bar-fill ${pillarTone(report.health.breakdown.internet)}`}
+							style={`width: ${report.health.breakdown.internet}%`}
+						></div>
+					</div>
+					<span class="rpd-pillar-note">
+						{#if (report.internet.pingSources?.length ?? 0) > 0}
+							Router: {report.internet.pingSources?.join(', ')} · Loss {formatPercent(
+								report.internet.avgPacketLoss
+							)}
+						{:else}
+							Belum ada data ping router
+						{/if}
+					</span>
+				</div>
+
+				<div class="rpd-pillar">
+					<div class="rpd-pillar-top">
+						<span>Kestabilan Koneksi</span>
+						<strong>{report.health.breakdown.stability.toFixed(1)}</strong>
+					</div>
+					<div class="rpd-bar-track">
+						<div
+							class={`rpd-bar-fill ${pillarTone(report.health.breakdown.stability)}`}
+							style={`width: ${report.health.breakdown.stability}%`}
+						></div>
+					</div>
+					<span class="rpd-pillar-note">
+						Rata-rata {(report.stability.avgDailyFlapping ?? 0).toFixed(1)} flap · {(
+							report.stability.avgDailyIntermittent ?? 0
+						).toFixed(1)} inter/hari ({report.stability.populationBase ?? 0} koneksi)
+					</span>
+				</div>
+
+				<div class="rpd-pillar">
+					<div class="rpd-pillar-top">
+						<span>Kesehatan Optik ONU</span>
+						<strong>{report.health.breakdown.optical.toFixed(1)}</strong>
+					</div>
+					<div class="rpd-bar-track">
+						<div
+							class={`rpd-bar-fill ${pillarTone(report.health.breakdown.optical)}`}
+							style={`width: ${report.health.breakdown.optical}%`}
+						></div>
+					</div>
+					<span class="rpd-pillar-note">
+						{report.subscribers.onuOnline}/{report.subscribers.onuTotal} online ({report.subscribers.onuOnlinePct.toFixed(
+							1
+						)}%) · {report.subscribers.onuWeakSignal} lemah
+					</span>
+				</div>
+			</div>
+		</div>
+
+		<div class="rpd-kpi-grid">
+			<div class={`rpd-kpi ${uptimeTone}`}>
+				<span>Uptime Perangkat</span>
+				<strong class="mono">{formatPercent(report.internet.deviceUptimePct)}</strong>
+				<small>{report.internet.totalSamples.toLocaleString('id-ID')} sampel polling</small>
+			</div>
+			<div class={`rpd-kpi ${lossTone(report.internet.avgPacketLoss)}`}>
+				<span>Latency &amp; Loss</span>
+				<strong class="mono">{formatLatency(report.internet.avgLatencyMs)}</strong>
+				<small>
+					Puncak {formatLatency(report.internet.maxLatencyMs)} · Loss {formatPercent(
+						report.internet.avgPacketLoss
+					)}
+				</small>
+			</div>
+			<div class="rpd-kpi good">
+				<span>Puncak Pelanggan</span>
+				<strong class="mono">{report.subscribers.maxTotal.toLocaleString('id-ID')}</strong>
+				<small>
+					PPPoE max {report.subscribers.maxPppoe} · Hotspot max {report.subscribers.maxHotspot}
+				</small>
+			</div>
+			<div class={`rpd-kpi ${(report.stability.avgDailyFlapping ?? 0) >= 5 ? 'bad' : 'warn'}`}>
+				<span>Insiden Putus</span>
+				<strong class="mono">{report.stability.offlineEvents.toLocaleString('id-ID')}</strong>
+				<small>
+					Rata-rata {(report.stability.avgDailyFlapping ?? 0).toFixed(1)} flap · {(
+						report.stability.avgDailyIntermittent ?? 0
+					).toFixed(1)} inter/hari
+				</small>
+			</div>
+		</div>
+	</section>
+
+	<section class="rpd-section">
+		<div class="rpd-sec-head">
+			<h2 class="rpd-sec-title">2. Kondisi Pelanggan, Kapasitas Trafik &amp; Tugas NOC</h2>
+			<p class="rpd-sec-note">Ringkasan layanan aktif, utilitas bandwidth, dan penyelesaian tugas</p>
+		</div>
+
+		<div class="rpd-two-col">
+			<div class="rpd-panel">
+				<div class="rpd-panel-head">
+					<h3>Kondisi Pelanggan &amp; Optik OLT</h3>
+					<p>Rata-rata harian, puncak sesi aktif, dan status ONU</p>
+				</div>
+				<div class="rpd-kv-grid">
+					<div class="rpd-kv">
+						<span>PPPoE Aktif</span>
+						<strong class="mono">
+							{Math.round(report.subscribers.avgPppoe)} / {report.subscribers.maxPppoe}
+						</strong>
+						<small>Rata-rata / puncak sesi</small>
+					</div>
+					<div class="rpd-kv">
+						<span>Hotspot Aktif</span>
+						<strong class="mono">
+							{Math.round(report.subscribers.avgHotspot)} / {report.subscribers.maxHotspot}
+						</strong>
+						<small>Rata-rata / puncak sesi</small>
+					</div>
+					<div class="rpd-kv">
+						<span>ONU OLT Online</span>
+						<strong class="mono">
+							{report.subscribers.onuOnline} / {report.subscribers.onuTotal}
+						</strong>
+						<small>
+							{report.subscribers.onuOnlinePct.toFixed(1)}% online · {report.subscribers.onuOffline}
+							offline
+						</small>
+					</div>
+					<div class="rpd-kv">
+						<span>Redaman Lemah</span>
+						<strong class="mono">{report.subscribers.onuWeakSignal}</strong>
+						<small>ONU dengan Rx &lt; -27 dBm</small>
+					</div>
+				</div>
+			</div>
+
+			<div class="rpd-panel">
+				<div class="rpd-panel-head">
+					<h3>Trafik Kapasitas &amp; Rekap Tugas NOC</h3>
+					<p>
+						{#if report.interfaceName}
+							Interface <strong>{report.interfaceName}</strong> ({report.deviceName})
+						{:else}
+							Agregat throughput perangkat &amp; progres pekerjaan NOC
+						{/if}
+					</p>
+				</div>
+				<div class="rpd-kv-grid">
+					<div class="rpd-kv">
+						<span>Download (Rx)</span>
+						<strong class="mono">{formatBps(report.traffic.avgRxBps)}</strong>
+						<small>Puncak: {formatBps(report.traffic.maxRxBps)}</small>
+					</div>
+					<div class="rpd-kv">
+						<span>Upload (Tx)</span>
+						<strong class="mono">{formatBps(report.traffic.avgTxBps)}</strong>
+						<small>Puncak: {formatBps(report.traffic.maxTxBps)}</small>
+					</div>
+					<div class="rpd-kv">
+						<span>Tugas Selesai</span>
+						<strong class="mono">{report.tasks.completedInPeriod}</strong>
+						<small>{report.tasks.createdInPeriod} tugas dibuat periode ini</small>
+					</div>
+					<div class="rpd-kv">
+						<span>Tugas Aktif</span>
+						<strong class="mono">{report.tasks.activeNow}</strong>
+						<small>{report.tasks.overdueNow} melewati tenggat</small>
+					</div>
+				</div>
+			</div>
+		</div>
+	</section>
+
+	{#if report.series.length > 0}
+		<section class="rpd-section">
+			<div class="rpd-sec-head">
+				<h2 class="rpd-sec-title">
+					3. Tren {report.period.groupBy === 'month' ? 'Bulanan' : 'Harian'} — {chartMetricLabel}
+				</h2>
+				<p class="rpd-sec-note">Periode {report.period.label}</p>
+			</div>
+			<div class="rpd-chart-frame">
+				<ReportTrendChart series={report.series} metric={chartMetric} />
+			</div>
+		</section>
+	{/if}
+
+	<section class="rpd-section allow-break">
+		<div class="rpd-sec-head">
+			<h2 class="rpd-sec-title">4. Kualitas Jaringan Internet per Target Ping</h2>
+			<p class="rpd-sec-note">
+				{(report.internet.pingSources?.length ?? 0) > 0
+					? `Sumber Router: ${report.internet.pingSources?.join(', ')} · ${report.internet.totalPingChecks.toLocaleString('id-ID')} cek`
+					: `${report.internet.totalPingChecks.toLocaleString('id-ID')} cek ping`}
+			</p>
+		</div>
+
+		{#if report.internet.pingTargets.length === 0}
+			<div class="rpd-empty">Belum ada data ping router pada periode ini.</div>
+		{:else}
+			<table class="rpd-table">
+				<colgroup>
+					<col style="width: 19%" />
+					<col style="width: 22%" />
+					<col style="width: 11%" />
+					<col style="width: 13%" />
+					<col style="width: 12%" />
+					<col style="width: 12%" />
+					<col style="width: 11%" />
+				</colgroup>
+				<thead>
+					<tr>
+						<th>Target Ping</th>
+						<th>Host</th>
+						<th class="num">Uptime</th>
+						<th class="num">Avg Latency</th>
+						<th class="num">Puncak</th>
+						<th class="num">Packet Loss</th>
+						<th class="num">Total Cek</th>
+					</tr>
+				</thead>
+				<tbody>
+					{#each report.internet.pingTargets as target (target.targetKey)}
+						<tr>
+							<td><strong>{target.targetName || target.targetKey}</strong></td>
+							<td class="mono">{target.targetHost || '—'}</td>
+							<td class="num">{target.uptimePct.toFixed(2)}%</td>
+							<td class="num">{formatLatency(target.avgLatencyMs)}</td>
+							<td class="num">{formatLatency(target.maxLatencyMs)}</td>
+							<td class="num">
+								<span class={`rpd-pill ${lossTone(target.avgPacketLoss)}`}>
+									{formatPercent(target.avgPacketLoss)}
+								</span>
+							</td>
+							<td class="num">{target.checkCount.toLocaleString('id-ID')}</td>
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+		{/if}
+	</section>
+
+	<section class="rpd-section allow-break">
+		<div class="rpd-sec-head">
+			<h2 class="rpd-sec-title">5. Top 10 Subjek Paling Sering Bermasalah</h2>
+			<p class="rpd-sec-note">
+				Evaluasi harian ({report.stability.activeDays ?? 1} hari aktif) · total {report.stability
+					.totalIncidents} transisi
+			</p>
+		</div>
+
+		{#if report.stability.topUnstable.length === 0}
+			<div class="rpd-empty">
+				Tidak ada subjek berulang bermasalah pada periode {report.period.label}.
+			</div>
+		{:else}
+			<table class="rpd-table">
+				<colgroup>
+					<col style="width: 5%" />
+					<col style="width: 31%" />
+					<col style="width: 10%" />
+					<col style="width: 12%" />
+					<col style="width: 24%" />
+					<col style="width: 18%" />
+				</colgroup>
+				<thead>
+					<tr>
+						<th>#</th>
+						<th>Subjek &amp; Perangkat</th>
+						<th>Kategori</th>
+						<th>Tingkat</th>
+						<th>Frekuensi Transisi</th>
+						<th class="num">Terakhir</th>
+					</tr>
+				</thead>
+				<tbody>
+					{#each report.stability.topUnstable as item, idx (`${item.deviceId}-${item.subjectKey}`)}
+						<tr>
+							<td class="mono">{idx + 1}</td>
+							<td>
+								<strong>{item.subjectName}</strong>
+								<span class="rpd-subtext">{item.deviceName}</span>
+							</td>
+							<td><span class="rpd-pill neutral">{item.category.toUpperCase()}</span></td>
+							<td>
+								<span
+									class={`rpd-pill ${
+										item.severity === 'flapping'
+											? 'bad'
+											: item.severity === 'intermittent'
+												? 'warn'
+												: 'neutral'
+									}`}
+								>
+									{item.severity === 'flapping'
+										? 'Flapping'
+										: item.severity === 'intermittent'
+											? 'Intermittent'
+											: 'Tidak Stabil'}
+								</span>
+							</td>
+							<td class="mono">
+								<strong>{item.transitions}x</strong> ({item.offlineCount} putus · {item.onlineCount}
+								pulih{#if (item.peakDailyTransitions ?? 0) > 0}
+									· puncak {item.peakDailyTransitions}x/hr
+								{/if})
+							</td>
+							<td class="num">{formatShortDateTime(item.lastEventAt)} WIB</td>
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+		{/if}
+	</section>
+
+	<footer class="rpd-signoff">
+		<div class="rpd-sign-grid">
+			<div class="rpd-sign-box">
+				<p class="rpd-sign-role">Disusun oleh</p>
+				<div class="rpd-sign-space"></div>
+				<p class="rpd-sign-name">{printedBy} · Tim NOC</p>
+			</div>
+			<div class="rpd-sign-box">
+				<p class="rpd-sign-role">Diperiksa oleh</p>
+				<div class="rpd-sign-space"></div>
+				<p class="rpd-sign-name">Koordinator NOC</p>
+			</div>
+			<div class="rpd-sign-box">
+				<p class="rpd-sign-role">Diketahui oleh</p>
+				<div class="rpd-sign-space"></div>
+				<p class="rpd-sign-name">Manajemen / Pimpinan</p>
+			</div>
+		</div>
+		<div class="rpd-doc-foot">
+			<span>{appName} NMS · Laporan Resmi Kualitas Jaringan NOC</span>
+			<span>Periode {report.period.label} · Dicetak {formatDateTime(report.generatedAt)}</span>
+		</div>
+	</footer>
+</article>

@@ -1,16 +1,11 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import '#lib/styles/reports.css';
+	import ReportPrintDocument from '#lib/components/ReportPrintDocument.svelte';
 	import ReportTrendChart from '#lib/components/ReportTrendChart.svelte';
 	import StatGrid from '#lib/components/StatGrid.svelte';
-	import {
-		formatBps,
-		formatDateTime,
-		formatLatency,
-		formatPercent,
-		formatShortDateTime
-	} from '#lib/format';
-	import type { ReportMode } from '#lib/types';
+	import { formatBps, formatLatency, formatPercent, formatShortDateTime } from '#lib/format';
+	import type { ReportChartMetric, ReportMode } from '#lib/types';
 	import type { ActionData, PageData } from './$types';
 
 	let { data, form }: { data: PageData; form: ActionData } = $props();
@@ -22,7 +17,7 @@
 	let month = $derived(data.query.month ?? new Date().getMonth() + 1);
 	let deviceId = $derived(data.query.deviceId ? String(data.query.deviceId) : '');
 	let interfaceName = $derived(data.query.interfaceName ?? '');
-	let chartMetric = $state<'incidents' | 'subscribers' | 'latency' | 'traffic'>('incidents');
+	let chartMetric = $state<ReportChartMetric>('incidents');
 
 	const report = $derived(data.report);
 	const deviceInterfaces = $derived(
@@ -85,6 +80,17 @@
 	}
 
 	function printReport() {
+		const prevTitle = document.title;
+		if (report) {
+			const cleanPeriod = report.period.label.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '');
+			const cleanBrand = data.appName.replace(/[^a-zA-Z0-9.]+/g, '-').replace(/^-|-$/g, '');
+			document.title = `Laporan-NOC-${cleanBrand}-${cleanPeriod}`;
+		}
+		const restore = () => {
+			document.title = prevTitle;
+			window.removeEventListener('afterprint', restore);
+		};
+		window.addEventListener('afterprint', restore);
 		window.print();
 	}
 </script>
@@ -94,21 +100,15 @@
 </svelte:head>
 
 {#if report}
-	<div class="report-print-head">
-		<div>
-			<h1>Laporan Kualitas Jaringan NOC · {data.appName}</h1>
-			<p>
-				Periode: <strong>{report.period.label}</strong> · Cakupan:
-				<strong>{report.deviceName || 'Semua Perangkat'}</strong>
-				{#if report.interfaceName}
-					· Interface: <strong>{report.interfaceName}</strong>
-				{/if}
-			</p>
-		</div>
-		<p>Dicetak: {formatDateTime(report.generatedAt)}</p>
-	</div>
+	<ReportPrintDocument
+		{report}
+		appName={data.appName}
+		{chartMetric}
+		printedBy={data.user?.name || 'Tim NOC'}
+	/>
 {/if}
 
+<div class="report-screen-view">
 <div class="page-header">
 	<div>
 		<p class="eyebrow">Monitoring · Laporan Eksekutif &amp; Operasional</p>
@@ -628,3 +628,4 @@
 		{/if}
 	</section>
 {/if}
+</div>

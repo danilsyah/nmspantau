@@ -547,6 +547,7 @@ export interface SubscriberAlertSettingsInput {
 }
 
 export type ReportMode = 'range' | 'monthly' | 'yearly';
+export type ReportChartMetric = 'incidents' | 'subscribers' | 'latency' | 'traffic';
 
 export interface ReportPeriod {
 	mode: ReportMode;

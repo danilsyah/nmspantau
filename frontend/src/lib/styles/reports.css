@@ -1,9 +1,5 @@
 /* ---------- NOC Executive Report (route-scoped) ---------- */
 
-.report-print-head {
-	display: none;
-}
-
 .report-filter-bar {
 	display: flex;
 	flex-wrap: wrap;
@@ -486,84 +482,5 @@
 @media (max-width: 640px) {
 	.report-kv-grid {
 		grid-template-columns: 1fr;
-	}
-}
-
-/* ---------- Official Print / PDF Layout ---------- */
-@media print {
-	@page {
-		margin: 12mm;
-		size: A4 portrait;
-	}
-
-	body {
-		background: #fff !important;
-		font-size: 12px !important;
-	}
-
-	.sidebar,
-	.mobile-topbar,
-	.sidebar-backdrop,
-	.report-filter-bar,
-	.report-actions,
-	.no-print {
-		display: none !important;
-	}
-
-	.app-shell {
-		display: block !important;
-	}
-
-	.content {
-		max-width: 100% !important;
-		padding: 0 !important;
-	}
-
-	.report-print-head {
-		display: flex !important;
-		align-items: flex-end;
-		justify-content: space-between;
-		padding-bottom: 10px;
-		margin-bottom: 14px;
-		border-bottom: 2px solid #0f172a;
-	}
-
-	.report-print-head h1 {
-		margin: 0;
-		font-size: 18px;
-	}
-
-	.report-print-head p {
-		margin: 2px 0 0;
-		font-size: 11px;
-		color: #475569;
-	}
-
-	.page-header {
-		display: none !important;
-	}
-
-	.card,
-	.health-hero,
-	.stat {
-		box-shadow: none !important;
-		break-inside: avoid;
-	}
-
-	.stats {
-		grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
-		gap: 8px !important;
-		margin-bottom: 12px !important;
-	}
-
-	.health-hero {
-		grid-template-columns: 200px minmax(0, 1fr) !important;
-		padding: 12px 14px !important;
-		margin-bottom: 12px !important;
-	}
-
-	.report-grid-2 {
-		grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-		gap: 10px !important;
 	}
 }
