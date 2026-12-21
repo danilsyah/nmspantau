@@ -2,6 +2,7 @@
 	import { resolve } from '$app/paths';
 	import '#lib/styles/reports.css';
 	import ReportPrintDocument from '#lib/components/ReportPrintDocument.svelte';
+	import ReportSlaModal from '#lib/components/ReportSlaModal.svelte';
 	import ReportTrendChart from '#lib/components/ReportTrendChart.svelte';
 	import StatGrid from '#lib/components/StatGrid.svelte';
 	import { formatBps, formatLatency, formatPercent, formatShortDateTime } from '#lib/format';
@@ -18,6 +19,7 @@
 	let deviceId = $derived(data.query.deviceId ? String(data.query.deviceId) : '');
 	let interfaceName = $derived(data.query.interfaceName ?? '');
 	let chartMetric = $state<ReportChartMetric>('incidents');
+	let slaModalOpen = $state(false);
 
 	const report = $derived(data.report);
 	const canManageDevices = $derived((data.permissions ?? []).includes('devices.manage'));
@@ -126,6 +128,24 @@
 		</p>
 	</div>
 	<div class="report-actions">
+		<button class="btn ghost" type="button" onclick={() => (slaModalOpen = true)}>
+			<svg
+				width="15"
+				height="15"
+				viewBox="0 0 24 24"
+				fill="none"
+				stroke="currentColor"
+				stroke-width="2"
+				stroke-linecap="round"
+				stroke-linejoin="round"
+				aria-hidden="true"
+			>
+				<circle cx="12" cy="12" r="10" />
+				<path d="M12 16v-4" />
+				<path d="M12 8h.01" />
+			</svg>
+			Aturan SLA
+		</button>
 		<a class="btn ghost" href="{resolve('/api/reports/csv')}{csvQueryString()}" download>
 			Export CSV
 		</a>
@@ -275,7 +295,18 @@
 				{report.health.grade}
 			</div>
 			<div class="health-score-meta">
-				<span class="health-score-eyebrow">Skor Kesehatan</span>
+				<span class="health-score-eyebrow-row">
+					<span class="health-score-eyebrow">Skor Kesehatan</span>
+					<button
+						type="button"
+						class="health-sla-help no-print"
+						title="Lihat aturan perhitungan SLA Standar ISP"
+						aria-label="Lihat aturan perhitungan SLA Standar ISP"
+						onclick={() => (slaModalOpen = true)}
+					>
+						?
+					</button>
+				</span>
 				<span class="health-score-num">{report.health.score.toFixed(1)}<span>/100</span></span>
 				<span class="health-score-label">{report.health.label} · {report.period.label}</span>
 			</div>
@@ -680,3 +711,5 @@
 	</section>
 {/if}
 </div>
+
+<ReportSlaModal open={slaModalOpen} {report} onClose={() => (slaModalOpen = false)} />

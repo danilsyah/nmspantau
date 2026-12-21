@@ -119,12 +119,44 @@
 	gap: 2px;
 }
 
+.health-score-eyebrow-row {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
 .health-score-eyebrow {
 	font-size: 11px;
 	font-weight: 700;
 	letter-spacing: 0.06em;
 	text-transform: uppercase;
 	color: var(--muted);
+}
+
+.health-sla-help {
+	display: inline-grid;
+	place-items: center;
+	width: 18px;
+	height: 18px;
+	padding: 0;
+	border: 1px solid #cbd5e1;
+	border-radius: 50%;
+	background: var(--surface-muted);
+	color: var(--muted);
+	font-size: 11px;
+	font-weight: 700;
+	line-height: 1;
+	cursor: pointer;
+	transition:
+		border-color 0.15s ease,
+		color 0.15s ease,
+		background 0.15s ease;
+}
+
+.health-sla-help:hover {
+	border-color: var(--primary);
+	background: var(--primary-soft);
+	color: var(--primary);
 }
 
 .health-score-num {

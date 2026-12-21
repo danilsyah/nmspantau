@@ -510,6 +510,16 @@
 		{/if}
 	</section>
 
+	<div class="rpd-sla-footnote">
+		<strong>Standar SLA ISP:</strong>
+		Grade A (≥90 Sangat Baik) · B (80–89,9 Baik) · C (65–79,9 Perlu Perhatian) · D (&lt;65 Kritis)
+		·
+		<strong>Bobot:</strong>
+		{report.subscribers.onuTotal > 0
+			? 'Ketersediaan 30% · Internet 30% · Kestabilan 25% · Optik ONU 15%'
+			: 'Ketersediaan 35% · Internet 35% · Kestabilan 30%'}
+	</div>
+
 	<footer class="rpd-signoff">
 		<div class="rpd-sign-grid">
 			<div class="rpd-sign-box">
