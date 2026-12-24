@@ -9,8 +9,14 @@
 	const branding = $derived(data.branding);
 	const whatsapp = $derived(data.whatsapp);
 	const telegram = $derived(data.telegram);
+	const onuMaintenance = $derived(data.onuMaintenance);
 	let appNameDraft = $derived(form?.appName || branding?.appName || 'Jaringanku');
 	let brandDraft = $derived(form?.brandName || branding?.brandName || 'RT/RWNet');
+	let onuArchiveDaysDraft = $derived(
+		form?.autoArchiveDays !== undefined && form.autoArchiveDays !== ''
+			? form.autoArchiveDays
+			: String(onuMaintenance?.autoArchiveDays ?? 7)
+	);
 
 	let handledSuccess = '';
 	$effect(() => {
@@ -36,6 +42,7 @@
 
 	const appFields = $derived(form?.appFields ?? {});
 	const brandFields = $derived(form?.brandFields ?? {});
+	const onuFields = $derived(form?.onuFields ?? {});
 	const previewAppName = $derived(appNameDraft.trim() || 'Jaringanku');
 	const previewBrand = $derived(brandDraft.trim() || 'RT/RWNet');
 </script>
@@ -199,6 +206,51 @@
 
 			<div class="form-actions">
 				<button class="btn primary" type="submit">Simpan nama brand</button>
+			</div>
+		</form>
+	</section>
+
+	<section class="card">
+		<div class="card-head">
+			<div>
+				<h2 class="card-title">Pemeliharaan ONU OLT</h2>
+				<p class="card-subtitle">
+					Arsipkan otomatis ONU yang sudah lama offline (dilepas/diganti di lapangan) agar tidak
+					membebani total ONU aktif maupun skor Kesehatan Optik di Laporan NOC.
+				</p>
+			</div>
+			{#if onuMaintenance?.updatedAt}
+				<span class="chip">Diubah {formatDateTime(onuMaintenance.updatedAt)}</span>
+			{/if}
+		</div>
+
+		<form class="settings-form" method="POST" action="?/saveOnuMaintenance">
+			<div class="field" class:has-error={Boolean(onuFields?.autoArchiveDays)}>
+				<label for="onu-auto-archive-days">Batas auto-arsip ONU offline (hari)</label>
+				<input
+					id="onu-auto-archive-days"
+					name="autoArchiveDays"
+					type="number"
+					min="0"
+					max="365"
+					step="1"
+					bind:value={onuArchiveDaysDraft}
+					required
+				/>
+				{#if onuFields?.autoArchiveDays}
+					<p class="field-error">{onuFields.autoArchiveDays}</p>
+				{:else}
+					<p class="field-hint">
+						Default <strong>7 hari</strong>. Isi <strong>0</strong> untuk menonaktifkan auto-arsip
+						(hanya arsip manual dari halaman <a class="link" href={resolve('/onus')}>ONU OLT</a>).
+						ONU terarsip otomatis aktif kembali bila kembali online atau MAC baru terpasang pada
+						slot tersebut.
+					</p>
+				{/if}
+			</div>
+
+			<div class="form-actions">
+				<button class="btn primary" type="submit">Simpan &amp; terapkan</button>
 			</div>
 		</form>
 	</section>

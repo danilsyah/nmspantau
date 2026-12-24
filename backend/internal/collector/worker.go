@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"nmsjaringanku/backend/internal/appsettings"
 	"nmsjaringanku/backend/internal/device"
 	"nmsjaringanku/backend/internal/metrics"
 	"nmsjaringanku/backend/internal/oltonu"
@@ -45,6 +46,7 @@ type WorkerOptions struct {
 	OLTStore           oltonu.Store
 	OLTPoller          oltonu.Poller
 	OLTTimeout         time.Duration
+	ONUMaintenance     appsettings.ONUMaintenanceReader
 }
 
 // Worker periodically polls all registered devices, computes interface
@@ -57,6 +59,7 @@ type Worker struct {
 	subscribers        subscribers.Store
 	oltStore           oltonu.Store
 	oltPoller          oltonu.Poller
+	onuMaintenance     appsettings.ONUMaintenanceReader
 	poller             Poller
 	logger             *slog.Logger
 	interval           time.Duration
@@ -111,6 +114,7 @@ func NewWorker(devices device.Store, metricStore metrics.Store, poller Poller, l
 		subscribers:            opts.Subscribers,
 		oltStore:               opts.OLTStore,
 		oltPoller:              opts.OLTPoller,
+		onuMaintenance:         opts.ONUMaintenance,
 		poller:                 poller,
 		logger:                 logger,
 		interval:               interval,
@@ -451,9 +455,23 @@ func (w *Worker) triggerOLTONUPoll(ctx context.Context, dev device.Device) {
 			w.logger.Warn("failed to poll OLT ONUs", "device_id", dev.ID, "name", dev.Name, "error", err)
 			return
 		}
-		if err := w.oltStore.SyncDeviceONUs(pollCtx, dev.ID, polled, time.Now().UTC()); err != nil {
+		now := time.Now().UTC()
+		if err := w.oltStore.SyncDeviceONUs(pollCtx, dev.ID, polled, now); err != nil {
 			w.logger.Error("failed to sync OLT ONUs", "device_id", dev.ID, "name", dev.Name, "error", err)
 			return
+		}
+		autoArchiveDays := appsettings.DefaultONUAutoArchiveDays
+		if w.onuMaintenance != nil {
+			if cfg, cfgErr := w.onuMaintenance.GetONUMaintenance(pollCtx); cfgErr == nil {
+				autoArchiveDays = cfg.AutoArchiveDays
+			}
+		}
+		if autoArchiveDays > 0 {
+			if archived, archErr := w.oltStore.AutoArchiveStaleOffline(pollCtx, autoArchiveDays, now); archErr != nil {
+				w.logger.Warn("failed to auto-archive stale offline ONUs", "device_id", dev.ID, "error", archErr)
+			} else if archived > 0 {
+				w.logger.Info("auto-archived stale offline ONUs", "device_id", dev.ID, "count", archived, "threshold_days", autoArchiveDays)
+			}
 		}
 		w.logger.Debug("synced OLT ONUs", "device_id", dev.ID, "name", dev.Name, "count", len(polled))
 	}()

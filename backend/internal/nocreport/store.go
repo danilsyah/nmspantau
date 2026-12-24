@@ -1391,16 +1391,17 @@ func (s *MySQLStore) loadSubscriberAndONUMetrics(
 		sub.AvgTotal = round1(sumTotal / float64(days))
 	}
 
-	// Current OLT ONU snapshot
+	// Current active OLT ONU snapshot (excludes archived decommissioned ONUs)
 	onuQuery := `
 		SELECT COUNT(*),
 		       COALESCE(SUM(CASE WHEN status = 'online' THEN 1 ELSE 0 END), 0),
 		       COALESCE(SUM(CASE WHEN status = 'offline' THEN 1 ELSE 0 END), 0),
 		       COALESCE(SUM(CASE WHEN rx_power_dbm IS NOT NULL AND rx_power_dbm < -27 THEN 1 ELSE 0 END), 0)
-		FROM olt_onus`
+		FROM olt_onus
+		WHERE archived_at IS NULL`
 	var onuArgs []any
 	if deviceID > 0 {
-		onuQuery += ` WHERE device_id = ?`
+		onuQuery += ` AND device_id = ?`
 		onuArgs = append(onuArgs, deviceID)
 	}
 	if err := s.db.QueryRowContext(ctx, onuQuery, onuArgs...).Scan(

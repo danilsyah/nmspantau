@@ -20,7 +20,38 @@ const (
 	DefaultSubscriberDropEnabled     = true
 	DefaultSubscriberDropPercent     = 20
 	DefaultSubscriberDropMinSessions = 10
+	DefaultONUAutoArchiveDays        = 7
+	MaxONUAutoArchiveDays            = 365
 )
+
+type ONUMaintenanceSettings struct {
+	AutoArchiveDays int
+	UpdatedAt       *time.Time
+}
+
+type ONUMaintenanceInput struct {
+	AutoArchiveDays int `json:"autoArchiveDays"`
+}
+
+func (in ONUMaintenanceInput) Validate() error {
+	fields := make(map[string]string)
+	if in.AutoArchiveDays < 0 || in.AutoArchiveDays > MaxONUAutoArchiveDays {
+		fields["autoArchiveDays"] = "Batas hari auto-arsip harus antara 0 hingga 365 hari (0 = nonaktif)."
+	}
+	if len(fields) > 0 {
+		return &ValidationError{Fields: fields}
+	}
+	return nil
+}
+
+type ONUMaintenanceReader interface {
+	GetONUMaintenance(ctx context.Context) (ONUMaintenanceSettings, error)
+}
+
+type ONUMaintenanceStore interface {
+	ONUMaintenanceReader
+	SaveONUMaintenance(ctx context.Context, settings ONUMaintenanceSettings) error
+}
 
 type SubscriberAlertSettings struct {
 	Enabled     bool
@@ -246,6 +277,55 @@ func (s *MySQLStore) SaveSubscriberAlert(ctx context.Context, settings Subscribe
 	)
 	if err != nil {
 		return fmt.Errorf("save subscriber alert settings: %w", err)
+	}
+	return nil
+}
+
+func (s *MySQLStore) GetONUMaintenance(ctx context.Context) (ONUMaintenanceSettings, error) {
+	var (
+		days      int
+		updatedAt sql.NullTime
+	)
+	err := s.db.QueryRowContext(ctx,
+		`SELECT onu_auto_archive_days, updated_at FROM app_settings WHERE id = 1`,
+	).Scan(&days, &updatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ONUMaintenanceSettings{AutoArchiveDays: DefaultONUAutoArchiveDays}, nil
+	}
+	if err != nil {
+		return ONUMaintenanceSettings{}, fmt.Errorf("get onu maintenance settings: %w", err)
+	}
+	if days < 0 || days > MaxONUAutoArchiveDays {
+		days = DefaultONUAutoArchiveDays
+	}
+	out := ONUMaintenanceSettings{AutoArchiveDays: days}
+	if updatedAt.Valid {
+		at := updatedAt.Time
+		out.UpdatedAt = &at
+	}
+	return out, nil
+}
+
+func (s *MySQLStore) SaveONUMaintenance(ctx context.Context, settings ONUMaintenanceSettings) error {
+	days := settings.AutoArchiveDays
+	if days < 0 {
+		days = 0
+	}
+	if days > MaxONUAutoArchiveDays {
+		days = MaxONUAutoArchiveDays
+	}
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO app_settings (id, app_name, brand_name, onu_auto_archive_days)
+		 VALUES (1, ?, ?, ?)
+		 ON DUPLICATE KEY UPDATE
+		     onu_auto_archive_days = VALUES(onu_auto_archive_days),
+		     updated_at = CURRENT_TIMESTAMP`,
+		DefaultAppName,
+		DefaultBrandName,
+		days,
+	)
+	if err != nil {
+		return fmt.Errorf("save onu maintenance settings: %w", err)
 	}
 	return nil
 }

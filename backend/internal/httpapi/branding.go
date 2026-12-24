@@ -108,3 +108,79 @@ func (s *Server) updateBrandingSettings(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, gin.H{"data": newBrandingSettingsView(saved)})
 }
+
+type onuMaintenanceSettingsView struct {
+	AutoArchiveDays int        `json:"autoArchiveDays"`
+	ArchivedNow     int64      `json:"archivedNow,omitempty"`
+	UpdatedAt       *time.Time `json:"updatedAt"`
+}
+
+func (s *Server) getONUMaintenanceSettings(c *gin.Context) {
+	store, ok := s.appSettings.(appsettings.ONUMaintenanceReader)
+	if !ok || store == nil {
+		c.JSON(http.StatusOK, gin.H{"data": onuMaintenanceSettingsView{
+			AutoArchiveDays: appsettings.DefaultONUAutoArchiveDays,
+		}})
+		return
+	}
+
+	cfg, err := store.GetONUMaintenance(c.Request.Context())
+	if err != nil {
+		s.internalError(c, "failed to load onu maintenance settings", err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": onuMaintenanceSettingsView{
+		AutoArchiveDays: cfg.AutoArchiveDays,
+		UpdatedAt:       cfg.UpdatedAt,
+	}})
+}
+
+func (s *Server) updateONUMaintenanceSettings(c *gin.Context) {
+	store, ok := s.appSettings.(appsettings.ONUMaintenanceStore)
+	if !ok || store == nil {
+		writeError(c, http.StatusServiceUnavailable, "settings_unavailable", "Pengaturan pemeliharaan ONU belum tersedia.", nil)
+		return
+	}
+
+	var input appsettings.ONUMaintenanceInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		writeError(c, http.StatusBadRequest, "invalid_json", "Body permintaan harus JSON yang valid.", nil)
+		return
+	}
+	if err := input.Validate(); err != nil {
+		var validationErr *appsettings.ValidationError
+		if errors.As(err, &validationErr) {
+			writeError(c, http.StatusUnprocessableEntity, "validation_error", "Batas hari auto-arsip ONU tidak valid.", validationErr.Fields)
+			return
+		}
+		s.internalError(c, "failed to validate onu maintenance settings", err)
+		return
+	}
+
+	ctx := c.Request.Context()
+	if err := store.SaveONUMaintenance(ctx, appsettings.ONUMaintenanceSettings{
+		AutoArchiveDays: input.AutoArchiveDays,
+	}); err != nil {
+		s.internalError(c, "failed to save onu maintenance settings", err)
+		return
+	}
+
+	var archivedNow int64
+	if input.AutoArchiveDays > 0 && s.oltonus != nil {
+		if count, archErr := s.oltonus.AutoArchiveStaleOffline(ctx, input.AutoArchiveDays, time.Now().UTC()); archErr == nil {
+			archivedNow = count
+		}
+	}
+	s.invalidateNOCReportCache()
+
+	saved, err := store.GetONUMaintenance(ctx)
+	if err != nil {
+		s.internalError(c, "failed to reload onu maintenance settings", err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": onuMaintenanceSettingsView{
+		AutoArchiveDays: saved.AutoArchiveDays,
+		ArchivedNow:     archivedNow,
+		UpdatedAt:       saved.UpdatedAt,
+	}})
+}

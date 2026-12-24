@@ -206,6 +206,12 @@ export interface BrandingSettingsInput {
 	brandName?: string;
 }
 
+export interface OnuMaintenanceSettings {
+	autoArchiveDays: number;
+	archivedNow?: number;
+	updatedAt: string | null;
+}
+
 export interface OltOnu {
 	id: number;
 	deviceId: number;
@@ -228,6 +234,8 @@ export interface OltOnu {
 	lastOnlineAt: string | null;
 	lastOfflineAt: string | null;
 	lastPolledAt: string | null;
+	archivedAt: string | null;
+	archiveReason: string;
 	createdAt: string;
 	updatedAt: string;
 }
@@ -243,6 +251,7 @@ export interface OltOnuSummary {
 	offline: number;
 	unknown: number;
 	weakSignal: number;
+	archived: number;
 }
 
 /** Grade kualitas redaman optik Rx berdasarkan daya (dBm). */

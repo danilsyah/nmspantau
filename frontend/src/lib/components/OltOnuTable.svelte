@@ -32,6 +32,8 @@
 		showDeviceColumn = false,
 		syncAction,
 		aliasAction = '?/updateOnuAlias',
+		archiveAction = '?/archiveOnu',
+		restoreAction = '?/restoreOnu',
 		notice = null,
 		error = null,
 		title = 'Monitoring ONU OLT',
@@ -42,6 +44,8 @@
 		showDeviceColumn?: boolean;
 		syncAction?: string;
 		aliasAction?: string;
+		archiveAction?: string;
+		restoreAction?: string;
 		notice?: string | null;
 		error?: string | null;
 		title?: string;
@@ -49,7 +53,7 @@
 	} = $props();
 
 	let search = $state('');
-	let statusFilter = $state<'all' | 'online' | 'offline'>('all');
+	let statusFilter = $state<'all' | 'online' | 'offline' | 'archived'>('all');
 	let ponFilter = $state('all');
 	let gradeFilter = $state('all');
 	let sortKey = $state<SortKey | null>(null);
@@ -59,6 +63,11 @@
 	const canManageTasks = $derived(
 		((appPage.data.permissions as string[] | undefined) ?? []).includes('tasks.manage')
 	);
+	const canManageOnus = $derived(
+		((appPage.data.permissions as string[] | undefined) ?? []).includes('onus.manage')
+	);
+	const showActionColumn = $derived(canManageTasks || canManageOnus);
+	let busyOnuId = $state<number | null>(null);
 
 	function onuTaskQuery(item: OnuRow): string {
 		const isWeak = item.rxPowerDbm !== null && item.rxPowerDbm < RX_GRADE_THRESHOLDS.weakBelow;
@@ -127,6 +136,7 @@
 	const gradeCounts = $derived.by(() => {
 		const counts: Record<RxGrade | 'none', number> = { A: 0, B: 0, C: 0, none: 0 };
 		for (const item of onus) {
+			if (item.archivedAt) continue;
 			const grade = gradeOf(item);
 			counts[grade ?? 'none'] += 1;
 		}
@@ -136,8 +146,14 @@
 	const filteredOnus = $derived.by(() => {
 		const term = search.trim().toLowerCase();
 		return onus.filter((item) => {
-			if (statusFilter !== 'all' && item.status !== statusFilter) {
-				return false;
+			const isArchived = Boolean(item.archivedAt);
+			if (statusFilter === 'archived') {
+				if (!isArchived) return false;
+			} else {
+				if (isArchived) return false;
+				if (statusFilter !== 'all' && item.status !== statusFilter) {
+					return false;
+				}
 			}
 			if (ponFilter !== 'all' && item.ponPort !== ponFilter) {
 				return false;
@@ -284,7 +300,9 @@
 			<p class="card-subtitle">{subtitle}</p>
 		</div>
 		<div class="onu-head-actions">
-			<span class="chip">{filteredOnus.length} dari {onus.length} ONU</span>
+			<span class="chip">
+				{filteredOnus.length} dari {statusFilter === 'archived' ? summary.archived : summary.total} ONU
+			</span>
 			{#if syncAction}
 				<form
 					method="POST"
@@ -388,6 +406,13 @@
 			>
 				Offline ({summary.offline})
 			</button>
+			<button
+				type="button"
+				class:active={statusFilter === 'archived'}
+				onclick={() => (statusFilter = 'archived')}
+			>
+				Diarsipkan ({summary.archived ?? 0})
+			</button>
 		</div>
 	</div>
 
@@ -420,7 +445,7 @@
 						{@render sortableHeader('rxPower', 'Redaman Tx / Rx')}
 						{@render sortableHeader('grade', 'Grade Rx')}
 						{@render sortableHeader('uptime', 'Uptime / Downtime')}
-						{#if canManageTasks}
+						{#if showActionColumn}
 							<th>Aksi</th>
 						{/if}
 					</tr>
@@ -509,7 +534,18 @@
 							</td>
 							<td class="mono">{item.macAddress || '—'}</td>
 							<td>
-								<span class={`status ${item.status}`}>{statusLabel(item.status)}</span>
+								{#if item.archivedAt}
+									<div class="onu-duration">
+										<span class="status unknown">Diarsipkan</span>
+										<span class="onu-sub" title={formatDateTime(item.archivedAt)}>
+											{item.archiveReason === 'manual' ? 'Manual' : 'Otomatis'} · {formatShortDateTime(
+												item.archivedAt
+											)}
+										</span>
+									</div>
+								{:else}
+									<span class={`status ${item.status}`}>{statusLabel(item.status)}</span>
+								{/if}
 							</td>
 							<td class="mono">
 								{#if item.status === 'online'}
@@ -576,11 +612,73 @@
 									<span class="onu-sub">—</span>
 								{/if}
 							</td>
-							{#if canManageTasks}
+							{#if showActionColumn}
 								<td>
-									<a class="btn small ghost" href="{resolve('/tasks')}{onuTaskQuery(item)}">
-										+ Tugas
-									</a>
+									<div class="row-actions">
+										{#if item.archivedAt}
+											{#if canManageOnus}
+												<form
+													method="POST"
+													action={restoreAction}
+													use:enhance={() => {
+														busyOnuId = item.id;
+														return async ({ update }) => {
+															await update();
+															busyOnuId = null;
+														};
+													}}
+												>
+													<input type="hidden" name="deviceId" value={item.deviceId} />
+													<input type="hidden" name="onuId" value={item.id} />
+													<button
+														class="btn small ghost"
+														type="submit"
+														disabled={busyOnuId === item.id}
+													>
+														{busyOnuId === item.id ? 'Memulihkan…' : 'Pulihkan'}
+													</button>
+												</form>
+											{/if}
+										{:else}
+											{#if canManageTasks}
+												<a class="btn small ghost" href="{resolve('/tasks')}{onuTaskQuery(item)}">
+													+ Tugas
+												</a>
+											{/if}
+											{#if canManageOnus && item.status === 'offline'}
+												<form
+													method="POST"
+													action={archiveAction}
+													onsubmit={(event) => {
+														if (
+															!window.confirm(
+																`Arsipkan ONU "${item.displayName}"? ONU ini tidak akan dihitung di daftar aktif maupun Laporan NOC sampai kembali online atau dipulihkan.`
+															)
+														) {
+															event.preventDefault();
+														}
+													}}
+													use:enhance={() => {
+														busyOnuId = item.id;
+														return async ({ update }) => {
+															await update();
+															busyOnuId = null;
+														};
+													}}
+												>
+													<input type="hidden" name="deviceId" value={item.deviceId} />
+													<input type="hidden" name="onuId" value={item.id} />
+													<button
+														class="btn small ghost"
+														type="submit"
+														disabled={busyOnuId === item.id}
+													>
+														{busyOnuId === item.id ? 'Mengarsipkan…' : 'Arsipkan'}
+													</button>
+												</form>
+											{/if}
+										{/if}
+									</div>
 								</td>
 							{/if}
 						</tr>

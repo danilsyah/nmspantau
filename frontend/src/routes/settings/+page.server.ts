@@ -3,9 +3,11 @@ import type { Actions, PageServerLoad } from './$types';
 import {
 	ApiError,
 	getBrandingSettings,
+	getOnuMaintenanceSettings,
 	getTelegramSettings,
 	getWhatsAppSettings,
-	saveBrandingSettings
+	saveBrandingSettings,
+	saveOnuMaintenanceSettings
 } from '#lib/server/api';
 
 type SettingsFormState = {
@@ -13,8 +15,10 @@ type SettingsFormState = {
 	error: string;
 	appFields: Record<string, string>;
 	brandFields: Record<string, string>;
+	onuFields: Record<string, string>;
 	appName: string;
 	brandName: string;
+	autoArchiveDays: string;
 };
 
 function formState(partial: Partial<SettingsFormState> = {}): SettingsFormState {
@@ -23,8 +27,10 @@ function formState(partial: Partial<SettingsFormState> = {}): SettingsFormState 
 		error: '',
 		appFields: {},
 		brandFields: {},
+		onuFields: {},
 		appName: '',
 		brandName: '',
+		autoArchiveDays: '',
 		...partial
 	};
 }
@@ -36,15 +42,17 @@ function text(form: FormData, key: string): string {
 
 export const load: PageServerLoad = async () => {
 	try {
-		const [branding, whatsapp, telegram] = await Promise.all([
+		const [branding, whatsapp, telegram, onuMaintenance] = await Promise.all([
 			getBrandingSettings(),
 			getWhatsAppSettings(),
-			getTelegramSettings()
+			getTelegramSettings(),
+			getOnuMaintenanceSettings().catch(() => ({ autoArchiveDays: 7, updatedAt: null }))
 		]);
 		return {
 			branding,
 			whatsapp,
 			telegram,
+			onuMaintenance,
 			apiError: ''
 		};
 	} catch (err) {
@@ -53,6 +61,7 @@ export const load: PageServerLoad = async () => {
 			branding: null,
 			whatsapp: null,
 			telegram: null,
+			onuMaintenance: null,
 			apiError:
 				'Tidak dapat memuat pengaturan sistem. Pastikan service api berjalan, lalu muat ulang halaman.'
 		};
@@ -101,6 +110,55 @@ export const actions: Actions = {
 
 			console.error('Gagal menyimpan nama brand WiFi:', err);
 			return fail(502, formState({ error: 'API tidak dapat dihubungi. Coba lagi.', brandName }));
+		}
+	},
+
+	saveOnuMaintenance: async ({ request }) => {
+		const form = await request.formData();
+		const rawDays = text(form, 'autoArchiveDays');
+		const parsed = Number(rawDays);
+		if (!/^\d+$/.test(rawDays) || !Number.isInteger(parsed) || parsed < 0 || parsed > 365) {
+			return fail(
+				422,
+				formState({
+					error: 'Batas hari auto-arsip ONU harus berupa angka bulat antara 0 hingga 365.',
+					onuFields: { autoArchiveDays: 'Masukkan angka 0 hingga 365 hari (0 = nonaktif).' },
+					autoArchiveDays: rawDays
+				})
+			);
+		}
+
+		try {
+			const saved = await saveOnuMaintenanceSettings(parsed);
+			const archivedMsg =
+				saved.archivedNow && saved.archivedNow > 0
+					? ` ${saved.archivedNow} ONU lama offline langsung diarsipkan.`
+					: '';
+			const summary =
+				saved.autoArchiveDays === 0
+					? 'Auto-arsip ONU lama offline dinonaktifkan (hanya arsip manual).'
+					: `Auto-arsip ONU diatur ke ${saved.autoArchiveDays} hari offline berturut-turut.${archivedMsg}`;
+			return formState({
+				success: summary,
+				autoArchiveDays: String(saved.autoArchiveDays)
+			});
+		} catch (err) {
+			if (err instanceof ApiError) {
+				const status = err.status >= 400 && err.status < 500 ? err.status : 502;
+				return fail(
+					status,
+					formState({
+						error: err.message,
+						onuFields: err.fields,
+						autoArchiveDays: rawDays
+					})
+				);
+			}
+			console.error('Gagal menyimpan pengaturan pemeliharaan ONU:', err);
+			return fail(
+				502,
+				formState({ error: 'API tidak dapat dihubungi. Coba lagi.', autoArchiveDays: rawDays })
+			);
 		}
 	}
 };

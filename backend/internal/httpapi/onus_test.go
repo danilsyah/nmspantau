@@ -20,7 +20,11 @@ import (
 type stubONUStore struct {
 	listByDeviceFn func(deviceID int64, filter oltonu.Filter) ([]oltonu.ONU, oltonu.Summary, error)
 	listAllFn      func(filter oltonu.Filter) ([]oltonu.ONUWithDevice, oltonu.Summary, error)
+	getFn          func(deviceID, onuID int64) (oltonu.ONU, error)
 	updateAliasFn  func(deviceID, onuID int64, alias string) (oltonu.ONU, error)
+	archiveFn      func(deviceID, onuID int64, reason string) (oltonu.ONU, error)
+	restoreFn      func(deviceID, onuID int64) (oltonu.ONU, error)
+	autoArchiveFn  func(olderThanDays int, now time.Time) (int64, error)
 	syncFn         func(deviceID int64, polled []oltonu.PolledONU) error
 }
 
@@ -38,7 +42,10 @@ func (s *stubONUStore) ListAll(_ context.Context, filter oltonu.Filter) ([]olton
 	return []oltonu.ONUWithDevice{}, oltonu.Summary{}, nil
 }
 
-func (s *stubONUStore) Get(context.Context, int64, int64) (oltonu.ONU, error) {
+func (s *stubONUStore) Get(_ context.Context, deviceID, onuID int64) (oltonu.ONU, error) {
+	if s.getFn != nil {
+		return s.getFn(deviceID, onuID)
+	}
 	return oltonu.ONU{}, oltonu.ErrNotFound
 }
 
@@ -47,6 +54,27 @@ func (s *stubONUStore) UpdateAlias(_ context.Context, deviceID, onuID int64, ali
 		return s.updateAliasFn(deviceID, onuID, alias)
 	}
 	return oltonu.ONU{}, oltonu.ErrNotFound
+}
+
+func (s *stubONUStore) Archive(_ context.Context, deviceID, onuID int64, reason string) (oltonu.ONU, error) {
+	if s.archiveFn != nil {
+		return s.archiveFn(deviceID, onuID, reason)
+	}
+	return oltonu.ONU{}, oltonu.ErrNotFound
+}
+
+func (s *stubONUStore) Restore(_ context.Context, deviceID, onuID int64) (oltonu.ONU, error) {
+	if s.restoreFn != nil {
+		return s.restoreFn(deviceID, onuID)
+	}
+	return oltonu.ONU{}, oltonu.ErrNotFound
+}
+
+func (s *stubONUStore) AutoArchiveStaleOffline(_ context.Context, olderThanDays int, now time.Time) (int64, error) {
+	if s.autoArchiveFn != nil {
+		return s.autoArchiveFn(olderThanDays, now)
+	}
+	return 0, nil
 }
 
 func (s *stubONUStore) SyncDeviceONUs(_ context.Context, deviceID int64, polled []oltonu.PolledONU, _ time.Time) error {
@@ -165,5 +193,49 @@ func TestUpdateONUAlias(t *testing.T) {
 	}
 	if payload.Data.Alias != "Rumah Pak Budi - ODP 03" {
 		t.Fatalf("expected trimmed alias, got %q", payload.Data.Alias)
+	}
+}
+
+func TestArchiveAndRestoreONU(t *testing.T) {
+	now := time.Now().UTC()
+	onuStore := &stubONUStore{
+		getFn: func(deviceID, onuID int64) (oltonu.ONU, error) {
+			if onuID == 1 {
+				return oltonu.ONU{ID: 1, DeviceID: deviceID, Status: oltonu.StatusOnline}, nil
+			}
+			return oltonu.ONU{ID: onuID, DeviceID: deviceID, Status: oltonu.StatusOffline}, nil
+		},
+		archiveFn: func(deviceID, onuID int64, reason string) (oltonu.ONU, error) {
+			return oltonu.ONU{ID: onuID, DeviceID: deviceID, Status: oltonu.StatusOffline, ArchivedAt: &now, ArchiveReason: reason}, nil
+		},
+		restoreFn: func(deviceID, onuID int64) (oltonu.ONU, error) {
+			return oltonu.ONU{ID: onuID, DeviceID: deviceID, Status: oltonu.StatusOffline}, nil
+		},
+	}
+
+	handler := newONUHandler(&stubStore{}, onuStore, &stubONUPoller{})
+
+	// Online ONU cannot be archived.
+	reqOnline := httptest.NewRequest(http.MethodPost, "/api/v1/devices/16/onus/1/archive", nil)
+	recOnline := httptest.NewRecorder()
+	handler.ServeHTTP(recOnline, reqOnline)
+	if recOnline.Code != http.StatusConflict {
+		t.Fatalf("expected 409 for archiving online ONU, got %d: %s", recOnline.Code, recOnline.Body.String())
+	}
+
+	// Offline ONU archives cleanly.
+	reqOff := httptest.NewRequest(http.MethodPost, "/api/v1/devices/16/onus/2/archive", nil)
+	recOff := httptest.NewRecorder()
+	handler.ServeHTTP(recOff, reqOff)
+	if recOff.Code != http.StatusOK {
+		t.Fatalf("expected 200 for archiving offline ONU, got %d: %s", recOff.Code, recOff.Body.String())
+	}
+
+	// Restore archived ONU succeeds.
+	reqRestore := httptest.NewRequest(http.MethodPost, "/api/v1/devices/16/onus/2/restore", nil)
+	recRestore := httptest.NewRecorder()
+	handler.ServeHTTP(recRestore, reqRestore)
+	if recRestore.Code != http.StatusOK {
+		t.Fatalf("expected 200 for restoring ONU, got %d: %s", recRestore.Code, recRestore.Body.String())
 	}
 }

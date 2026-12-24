@@ -158,3 +158,48 @@ func TestTransitionStateTracksUptimeAndDowntime(t *testing.T) {
 		t.Fatalf("unexpected recovery timestamps: %+v", s)
 	}
 }
+
+func TestResolveArchiveStateAndSummary(t *testing.T) {
+	archivedAt := time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)
+	prev := existingONUState{
+		macAddress:    "c6:b7:a8:d9:de:3d",
+		status:        StatusOffline,
+		archivedAt:    &archivedAt,
+		archiveReason: "auto",
+	}
+
+	// Still offline with same MAC -> keep archived across SNMP polls.
+	at, reason := resolveArchiveState(prev, true, StatusOffline, "C6:B7:A8:D9:DE:3D")
+	if at == nil || !at.Equal(archivedAt) || reason != "auto" {
+		t.Fatalf("expected archived state preserved, got at=%v reason=%q", at, reason)
+	}
+
+	// Comes back online -> automatically unarchive.
+	at, reason = resolveArchiveState(prev, true, StatusOnline, "c6:b7:a8:d9:de:3d")
+	if at != nil || reason != "" {
+		t.Fatalf("expected auto-unarchive when ONU becomes online, got at=%v reason=%q", at, reason)
+	}
+
+	// Replaced with a different MAC on the same slot -> automatically unarchive.
+	at, reason = resolveArchiveState(prev, true, StatusOffline, "aa:bb:cc:dd:ee:ff")
+	if at != nil || reason != "" {
+		t.Fatalf("expected auto-unarchive when MAC changes, got at=%v reason=%q", at, reason)
+	}
+
+	// Summary separates archived ONUs from active totals.
+	weakRx := -28.5
+	goodRx := -18.0
+	items := []ONU{
+		{Status: StatusOnline, RxPowerDBm: &goodRx},
+		{Status: StatusOnline, RxPowerDBm: &weakRx},
+		{Status: StatusOffline},
+		{Status: StatusOffline, ArchivedAt: &archivedAt},
+		{Status: StatusOffline, ArchivedAt: &archivedAt},
+	}
+	sum := computeSummary(items, func(o ONU) (Status, *float64, bool) {
+		return o.Status, o.RxPowerDBm, o.ArchivedAt != nil
+	})
+	if sum.Total != 3 || sum.Online != 2 || sum.Offline != 1 || sum.WeakSignal != 1 || sum.Archived != 2 {
+		t.Fatalf("unexpected summary: %+v", sum)
+	}
+}

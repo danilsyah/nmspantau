@@ -52,6 +52,8 @@ type ONU struct {
 	LastOnlineAt        *time.Time `json:"lastOnlineAt"`
 	LastOfflineAt       *time.Time `json:"lastOfflineAt"`
 	LastPolledAt        *time.Time `json:"lastPolledAt"`
+	ArchivedAt          *time.Time `json:"archivedAt"`
+	ArchiveReason       string     `json:"archiveReason"`
 	CreatedAt           time.Time  `json:"createdAt"`
 	UpdatedAt           time.Time  `json:"updatedAt"`
 }
@@ -63,21 +65,24 @@ type ONUWithDevice struct {
 	DeviceIP   string `json:"deviceIp"`
 }
 
-// Summary aggregates ONU counts for an OLT or across all OLTs.
+// Summary aggregates active ONU counts for an OLT or across all OLTs, plus
+// the count of archived ONUs excluded from active monitoring and NOC reports.
 type Summary struct {
 	Total      int `json:"total"`
 	Online     int `json:"online"`
 	Offline    int `json:"offline"`
 	Unknown    int `json:"unknown"`
 	WeakSignal int `json:"weakSignal"`
+	Archived   int `json:"archived"`
 }
 
-// Filter narrows ONU queries by device, status, PON port, or search query.
+// Filter narrows ONU queries by device, status, PON port, archive state, or search query.
 type Filter struct {
 	DeviceID int64
 	Status   Status
 	PONPort  string
 	Search   string
+	Archived string // ""/"active" (default: active only), "only" (archived only), "all" (both)
 }
 
 // PolledONU holds the raw telemetry returned by an OLT SNMP walk.
@@ -111,10 +116,14 @@ func resolveDisplayName(alias, oltName, ponPort string, onuNumber uint32, mac st
 	return "ONU"
 }
 
-func computeSummary[T any](items []T, extract func(T) (Status, *float64)) Summary {
+func computeSummary[T any](items []T, extract func(T) (Status, *float64, bool)) Summary {
 	var sum Summary
 	for _, item := range items {
-		status, rx := extract(item)
+		status, rx, archived := extract(item)
+		if archived {
+			sum.Archived++
+			continue
+		}
 		sum.Total++
 		switch status {
 		case StatusOnline:

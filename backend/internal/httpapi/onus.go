@@ -10,6 +10,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"nmsjaringanku/backend/internal/appsettings"
 	"nmsjaringanku/backend/internal/device"
 	"nmsjaringanku/backend/internal/oltonu"
 )
@@ -94,9 +95,19 @@ func (s *Server) syncDeviceONUs(c *gin.Context) {
 		return
 	}
 
-	if err := s.oltonus.SyncDeviceONUs(pollCtx, id, polled, time.Now().UTC()); err != nil {
+	now := time.Now().UTC()
+	if err := s.oltonus.SyncDeviceONUs(pollCtx, id, polled, now); err != nil {
 		s.internalError(c, "failed to save polled onus", err)
 		return
+	}
+	autoArchiveDays := appsettings.DefaultONUAutoArchiveDays
+	if reader, ok := s.appSettings.(appsettings.ONUMaintenanceReader); ok && reader != nil {
+		if cfg, cfgErr := reader.GetONUMaintenance(pollCtx); cfgErr == nil {
+			autoArchiveDays = cfg.AutoArchiveDays
+		}
+	}
+	if autoArchiveDays > 0 {
+		_, _ = s.oltonus.AutoArchiveStaleOffline(pollCtx, autoArchiveDays, now)
 	}
 	s.invalidateNOCReportCache()
 
@@ -152,10 +163,73 @@ func (s *Server) updateONUAlias(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": updated})
 }
 
+func (s *Server) archiveONU(c *gin.Context) {
+	deviceID, ok := parseDeviceID(c)
+	if !ok {
+		return
+	}
+	onuID, err := strconv.ParseInt(c.Param("onuId"), 10, 64)
+	if err != nil || onuID < 1 {
+		writeError(c, http.StatusBadRequest, "invalid_onu_id", "ID ONU tidak valid.", nil)
+		return
+	}
+
+	existing, err := s.oltonus.Get(c.Request.Context(), deviceID, onuID)
+	if err != nil {
+		if errors.Is(err, oltonu.ErrNotFound) {
+			writeError(c, http.StatusNotFound, "not_found", "ONU tidak ditemukan.", nil)
+			return
+		}
+		s.internalError(c, "failed to load onu before archive", err)
+		return
+	}
+	if existing.Status == oltonu.StatusOnline {
+		writeError(c, http.StatusConflict, "onu_is_online", "Hanya ONU berstatus offline yang dapat diarsipkan.", nil)
+		return
+	}
+
+	updated, err := s.oltonus.Archive(c.Request.Context(), deviceID, onuID, "manual")
+	if err != nil {
+		if errors.Is(err, oltonu.ErrNotFound) {
+			writeError(c, http.StatusNotFound, "not_found", "ONU tidak ditemukan.", nil)
+			return
+		}
+		s.internalError(c, "failed to archive onu", err)
+		return
+	}
+	s.invalidateNOCReportCache()
+	c.JSON(http.StatusOK, gin.H{"data": updated})
+}
+
+func (s *Server) restoreONU(c *gin.Context) {
+	deviceID, ok := parseDeviceID(c)
+	if !ok {
+		return
+	}
+	onuID, err := strconv.ParseInt(c.Param("onuId"), 10, 64)
+	if err != nil || onuID < 1 {
+		writeError(c, http.StatusBadRequest, "invalid_onu_id", "ID ONU tidak valid.", nil)
+		return
+	}
+
+	updated, err := s.oltonus.Restore(c.Request.Context(), deviceID, onuID)
+	if err != nil {
+		if errors.Is(err, oltonu.ErrNotFound) {
+			writeError(c, http.StatusNotFound, "not_found", "ONU tidak ditemukan.", nil)
+			return
+		}
+		s.internalError(c, "failed to restore onu", err)
+		return
+	}
+	s.invalidateNOCReportCache()
+	c.JSON(http.StatusOK, gin.H{"data": updated})
+}
+
 func parseONUFilter(c *gin.Context, allowDeviceID bool) (oltonu.Filter, bool) {
 	filter := oltonu.Filter{
-		PONPort: strings.TrimSpace(c.Query("ponPort")),
-		Search:  strings.TrimSpace(c.Query("search")),
+		PONPort:  strings.TrimSpace(c.Query("ponPort")),
+		Search:   strings.TrimSpace(c.Query("search")),
+		Archived: strings.TrimSpace(c.Query("archived")),
 	}
 
 	if rawStatus := strings.TrimSpace(c.Query("status")); rawStatus != "" {

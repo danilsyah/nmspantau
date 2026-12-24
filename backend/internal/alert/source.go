@@ -41,7 +41,8 @@ func (s *MySQLSource) CurrentONUs(ctx context.Context) ([]ONUState, error) {
 		`SELECT o.device_id, d.name, o.onu_key, o.pon_port, o.onu_number, o.mac_address, o.alias, o.olt_name, o.status,
 		        o.rx_power_dbm, o.tx_power_dbm
 		 FROM olt_onus o
-		 INNER JOIN rtrwnet_devices d ON d.id = o.device_id`,
+		 INNER JOIN rtrwnet_devices d ON d.id = o.device_id
+		 WHERE o.archived_at IS NULL`,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("list onu states: %w", err)

@@ -21,6 +21,7 @@ import type {
 	OltOnu,
 	OltOnuSummary,
 	OltOnuWithDevice,
+	OnuMaintenanceSettings,
 	PingDeviceTargetHealth,
 	PingCheck,
 	PermissionItem,
@@ -345,6 +346,26 @@ export async function saveBrandingSettings(
 	return payload.data;
 }
 
+export async function getOnuMaintenanceSettings(): Promise<OnuMaintenanceSettings> {
+	const payload = await request<{ data: OnuMaintenanceSettings }>(
+		'/api/v1/settings/onu-maintenance'
+	);
+	return payload.data;
+}
+
+export async function saveOnuMaintenanceSettings(
+	autoArchiveDays: number
+): Promise<OnuMaintenanceSettings> {
+	const payload = await request<{ data: OnuMaintenanceSettings }>(
+		'/api/v1/settings/onu-maintenance',
+		{
+			method: 'PUT',
+			body: JSON.stringify({ autoArchiveDays })
+		}
+	);
+	return payload.data;
+}
+
 export async function listPingHealth(): Promise<PingTargetHealth[]> {
 	const payload = await request<{ data: PingTargetHealth[] }>('/api/v1/ping/health');
 	return payload.data;
@@ -377,12 +398,14 @@ export async function listAllOnus(filters?: {
 	status?: string;
 	ponPort?: string;
 	search?: string;
+	archived?: 'active' | 'only' | 'all';
 }): Promise<{ data: OltOnuWithDevice[]; summary: OltOnuSummary }> {
 	const params = new URLSearchParams();
 	if (filters?.deviceId) params.set('deviceId', String(filters.deviceId));
 	if (filters?.status) params.set('status', filters.status);
 	if (filters?.ponPort) params.set('ponPort', filters.ponPort);
 	if (filters?.search) params.set('search', filters.search);
+	if (filters?.archived) params.set('archived', filters.archived);
 	const query = params.toString();
 	return request<{ data: OltOnuWithDevice[]; summary: OltOnuSummary }>(
 		`/api/v1/onus${query ? `?${query}` : ''}`
@@ -390,9 +413,29 @@ export async function listAllOnus(filters?: {
 }
 
 export async function listDeviceOnus(
-	deviceId: number
+	deviceId: number,
+	options?: { archived?: 'active' | 'only' | 'all' }
 ): Promise<{ data: OltOnu[]; summary: OltOnuSummary }> {
-	return request<{ data: OltOnu[]; summary: OltOnuSummary }>(`/api/v1/devices/${deviceId}/onus`);
+	const suffix = options?.archived ? `?archived=${encodeURIComponent(options.archived)}` : '';
+	return request<{ data: OltOnu[]; summary: OltOnuSummary }>(
+		`/api/v1/devices/${deviceId}/onus${suffix}`
+	);
+}
+
+export async function archiveOnu(deviceId: number, onuId: number): Promise<OltOnu> {
+	const payload = await request<{ data: OltOnu }>(
+		`/api/v1/devices/${deviceId}/onus/${onuId}/archive`,
+		{ method: 'POST' }
+	);
+	return payload.data;
+}
+
+export async function restoreOnu(deviceId: number, onuId: number): Promise<OltOnu> {
+	const payload = await request<{ data: OltOnu }>(
+		`/api/v1/devices/${deviceId}/onus/${onuId}/restore`,
+		{ method: 'POST' }
+	);
+	return payload.data;
 }
 
 export async function syncDeviceOnus(

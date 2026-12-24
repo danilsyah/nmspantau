@@ -71,6 +71,7 @@ func run(logger *slog.Logger) error {
 	}
 
 	subscriberStore := subscribers.NewMySQLStore(db)
+	appSettingsStore := appsettings.NewMySQLStore(db)
 
 	worker := collector.NewWorker(deviceStore, metricStore, poller, logger, collector.WorkerOptions{
 		Interval:           cfg.CollectorInterval,
@@ -83,6 +84,7 @@ func run(logger *slog.Logger) error {
 		OLTStore:           oltonu.NewMySQLStore(db),
 		OLTPoller:          oltonu.NewSNMPPoller(cfg.OLTPollTimeout),
 		OLTTimeout:         cfg.OLTPollTimeout,
+		ONUMaintenance:     appSettingsStore,
 	})
 
 	var pingRetention time.Duration
@@ -98,7 +100,6 @@ func run(logger *slog.Logger) error {
 	})
 	go pingWorker.Run(ctx)
 
-	appSettingsStore := appsettings.NewMySQLStore(db)
 	alertStore := alert.NewMySQLStore(db)
 	waNotifier := alert.NewWANotifier(
 		wagateway.NewMySQLStore(db),

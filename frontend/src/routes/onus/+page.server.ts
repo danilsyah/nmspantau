@@ -2,14 +2,23 @@ import { fail } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import {
 	ApiError,
+	archiveOnu,
 	listAllOnus,
 	listDevices,
+	restoreOnu,
 	syncDeviceOnus,
 	updateOnuAlias
 } from '#lib/server/api';
 import type { Device, OltOnuSummary, OltOnuWithDevice } from '#lib/types';
 
-const emptySummary: OltOnuSummary = { total: 0, online: 0, offline: 0, unknown: 0, weakSignal: 0 };
+const emptySummary: OltOnuSummary = {
+	total: 0,
+	online: 0,
+	offline: 0,
+	unknown: 0,
+	weakSignal: 0,
+	archived: 0
+};
 
 export const load: PageServerLoad = async ({ url }) => {
 	const rawDeviceId = url.searchParams.get('deviceId') ?? '';
@@ -25,7 +34,10 @@ export const load: PageServerLoad = async ({ url }) => {
 	try {
 		const [devices, onuRes] = await Promise.all([
 			listDevices(),
-			listAllOnus(selectedDeviceId > 0 ? { deviceId: selectedDeviceId } : undefined)
+			listAllOnus({
+				deviceId: selectedDeviceId > 0 ? selectedDeviceId : undefined,
+				archived: 'all'
+			})
 		]);
 		olts = devices.filter((dev) => dev.deviceType === 'olt');
 		onus = onuRes.data;
@@ -88,6 +100,56 @@ export const actions: Actions = {
 			}
 			console.error(`Gagal menyimpan alias ONU ${onuId}:`, err);
 			return fail(502, { onuError: 'Gagal menyimpan nama alias ONU.' });
+		}
+	},
+
+	archiveOnu: async ({ request }) => {
+		const form = await request.formData();
+		const deviceId = Number(form.get('deviceId'));
+		const onuId = Number(form.get('onuId'));
+
+		if (!Number.isInteger(deviceId) || deviceId < 1 || !Number.isInteger(onuId) || onuId < 1) {
+			return fail(400, { onuError: 'ID perangkat atau ONU tidak valid.' });
+		}
+
+		try {
+			const archived = await archiveOnu(deviceId, onuId);
+			return {
+				onuNotice: `ONU "${archived.displayName}" berhasil diarsipkan dan dikeluarkan dari total aktif & Laporan NOC.`
+			};
+		} catch (err) {
+			if (err instanceof ApiError) {
+				return fail(err.status >= 400 && err.status < 500 ? err.status : 502, {
+					onuError: err.message
+				});
+			}
+			console.error(`Gagal mengarsipkan ONU ${onuId}:`, err);
+			return fail(502, { onuError: 'Gagal mengarsipkan ONU.' });
+		}
+	},
+
+	restoreOnu: async ({ request }) => {
+		const form = await request.formData();
+		const deviceId = Number(form.get('deviceId'));
+		const onuId = Number(form.get('onuId'));
+
+		if (!Number.isInteger(deviceId) || deviceId < 1 || !Number.isInteger(onuId) || onuId < 1) {
+			return fail(400, { onuError: 'ID perangkat atau ONU tidak valid.' });
+		}
+
+		try {
+			const restored = await restoreOnu(deviceId, onuId);
+			return {
+				onuNotice: `ONU "${restored.displayName}" berhasil dipulihkan ke pemantauan aktif.`
+			};
+		} catch (err) {
+			if (err instanceof ApiError) {
+				return fail(err.status >= 400 && err.status < 500 ? err.status : 502, {
+					onuError: err.message
+				});
+			}
+			console.error(`Gagal memulihkan ONU ${onuId}:`, err);
+			return fail(502, { onuError: 'Gagal memulihkan ONU.' });
 		}
 	}
 };
