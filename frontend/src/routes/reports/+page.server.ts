@@ -109,7 +109,7 @@ export const load: PageServerLoad = async ({ url }) => {
 		const [rep, devRows, ifaceRows] = await Promise.all([
 			getNOCReport(query),
 			listDevices().catch(() => [] as Device[]),
-			listInterfaces().catch(() => [] as InterfaceInfo[])
+			listInterfaces(undefined, { reportable: true }).catch(() => [] as InterfaceInfo[])
 		]);
 		report = rep;
 		devices = devRows;

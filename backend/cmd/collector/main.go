@@ -169,7 +169,8 @@ func run(logger *slog.Logger) error {
 }
 
 func runRollupLoop(ctx context.Context, store nocreport.Store, logger *slog.Logger) {
-	logger.Info("daily rollup worker started", "interval", "15m0s", "retention_days", nocreport.DefaultRollupRetentionDays)
+	const rollupInterval = 5 * time.Minute
+	logger.Info("daily rollup worker started", "interval", rollupInterval.String(), "retention_days", nocreport.DefaultRollupRetentionDays)
 	refresh := func() {
 		if err := store.RefreshRollups(ctx, 2); err != nil {
 			logger.Error("failed to refresh daily rollups", "error", err)
@@ -181,7 +182,7 @@ func runRollupLoop(ctx context.Context, store nocreport.Store, logger *slog.Logg
 	}
 	refresh()
 
-	ticker := time.NewTicker(15 * time.Minute)
+	ticker := time.NewTicker(rollupInterval)
 	defer ticker.Stop()
 	for {
 		select {

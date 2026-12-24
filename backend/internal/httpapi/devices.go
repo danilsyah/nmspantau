@@ -119,6 +119,7 @@ func (s *Server) updateDevice(c *gin.Context) {
 		return
 	}
 
+	s.invalidateNOCReportCache()
 	c.JSON(http.StatusOK, gin.H{"data": updated})
 }
 
@@ -191,6 +192,7 @@ func (s *Server) updateDeviceUplink(c *gin.Context) {
 		return
 	}
 
+	s.invalidateNOCReportCache()
 	c.JSON(http.StatusOK, gin.H{"data": updated})
 }
 
@@ -205,6 +207,7 @@ func (s *Server) deleteDevice(c *gin.Context) {
 		return
 	}
 
+	s.invalidateNOCReportCache()
 	c.Status(http.StatusNoContent)
 }
 

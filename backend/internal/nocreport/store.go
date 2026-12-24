@@ -7,12 +7,20 @@ import (
 	"math"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"nmsjaringanku/backend/internal/device"
 )
 
-const DefaultRollupRetentionDays = 365 * 3 // 3 years
+const (
+	DefaultRollupRetentionDays = 365 * 3 // 3 years
+
+	defaultReportCacheTTL        = 30 * time.Second
+	defaultReportCacheMaxEntries = 64
+	defaultAsyncRefreshCooldown  = 2 * time.Minute
+	defaultAsyncRefreshTimeout   = 30 * time.Second
+)
 
 type Store interface {
 	RefreshRollups(ctx context.Context, daysBack int) error
@@ -20,16 +28,141 @@ type Store interface {
 	Generate(ctx context.Context, filter Filter) (Report, error)
 }
 
+type cachedReport struct {
+	report    Report
+	expiresAt time.Time
+}
+
 type MySQLStore struct {
 	db    *sql.DB
 	nowFn func() time.Time
+
+	cacheTTL        time.Duration
+	cacheMaxEntries int
+	cacheMu         sync.RWMutex
+	cache           map[string]cachedReport
+
+	refreshCooldown time.Duration
+	refreshTimeout  time.Duration
+	refreshMu       sync.Mutex
+	refreshInFlight bool
+	lastRefreshAt   time.Time
+	refreshFn       func(ctx context.Context, daysBack int) error
+	refreshWG       sync.WaitGroup
 }
 
 func NewMySQLStore(db *sql.DB) *MySQLStore {
-	return &MySQLStore{
-		db:    db,
-		nowFn: func() time.Time { return time.Now().UTC() },
+	s := &MySQLStore{
+		db:              db,
+		nowFn:           func() time.Time { return time.Now().UTC() },
+		cacheTTL:        defaultReportCacheTTL,
+		cacheMaxEntries: defaultReportCacheMaxEntries,
+		cache:           make(map[string]cachedReport),
+		refreshCooldown: defaultAsyncRefreshCooldown,
+		refreshTimeout:  defaultAsyncRefreshTimeout,
 	}
+	s.refreshFn = s.RefreshRollups
+	return s
+}
+
+// InvalidateCache clears cached NOC reports so subsequent requests reflect
+// recent configuration or task mutations immediately.
+func (s *MySQLStore) InvalidateCache() {
+	s.cacheMu.Lock()
+	clear(s.cache)
+	s.cacheMu.Unlock()
+}
+
+func reportCacheKey(period ResolvedPeriod, deviceID int64, interfaceName string) string {
+	return fmt.Sprintf("%s|%s|%s|%s|%d|%s",
+		period.Mode,
+		period.GroupBy,
+		period.FromDate,
+		period.ToDate,
+		deviceID,
+		strings.ToLower(strings.TrimSpace(interfaceName)),
+	)
+}
+
+func (s *MySQLStore) getCachedReport(key string, now time.Time) (Report, bool) {
+	if s.cacheTTL <= 0 {
+		return Report{}, false
+	}
+	s.cacheMu.RLock()
+	entry, ok := s.cache[key]
+	s.cacheMu.RUnlock()
+	if !ok || !now.Before(entry.expiresAt) {
+		return Report{}, false
+	}
+	return entry.report, true
+}
+
+func (s *MySQLStore) putCachedReport(key string, report Report, now time.Time) {
+	if s.cacheTTL <= 0 {
+		return
+	}
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	if s.cache == nil {
+		s.cache = make(map[string]cachedReport)
+	}
+	maxEntries := s.cacheMaxEntries
+	if maxEntries <= 0 {
+		maxEntries = defaultReportCacheMaxEntries
+	}
+	if len(s.cache) >= maxEntries {
+		for k, v := range s.cache {
+			if !now.Before(v.expiresAt) {
+				delete(s.cache, k)
+			}
+		}
+		if len(s.cache) >= maxEntries {
+			clear(s.cache)
+		}
+	}
+	s.cache[key] = cachedReport{
+		report:    report,
+		expiresAt: now.Add(s.cacheTTL),
+	}
+}
+
+// triggerBackgroundRefresh schedules at most one non-blocking rollup refresh
+// per refreshCooldown so HTTP report requests stay sub-50ms while keeping
+// today's numbers fresh between collector background ticks.
+func (s *MySQLStore) triggerBackgroundRefresh(now time.Time) bool {
+	if s.refreshFn == nil {
+		return false
+	}
+	s.refreshMu.Lock()
+	if s.refreshInFlight || (!s.lastRefreshAt.IsZero() && now.Sub(s.lastRefreshAt) < s.refreshCooldown) {
+		s.refreshMu.Unlock()
+		return false
+	}
+	s.refreshInFlight = true
+	fn := s.refreshFn
+	timeout := s.refreshTimeout
+	if timeout <= 0 {
+		timeout = defaultAsyncRefreshTimeout
+	}
+	s.refreshWG.Add(1)
+	s.refreshMu.Unlock()
+
+	go func() {
+		defer s.refreshWG.Done()
+		bgCtx, cancel := context.WithTimeout(context.Background(), timeout)
+		err := fn(bgCtx, 1)
+		cancel()
+
+		s.refreshMu.Lock()
+		s.refreshInFlight = false
+		s.lastRefreshAt = s.nowFn().UTC()
+		s.refreshMu.Unlock()
+
+		if err == nil {
+			s.InvalidateCache()
+		}
+	}()
+	return true
 }
 
 // RefreshRollups aggregates raw telemetry for the most recent daysBack WIB days
@@ -211,15 +344,26 @@ func (s *MySQLStore) Generate(ctx context.Context, filter Filter) (Report, error
 		return Report{}, err
 	}
 
-	// Keep today's rollup fresh when the requested period includes today.
+	// Never block HTTP report requests on raw-table rollup aggregation.
+	// Collector refreshes rollups every 5m, and we also kick a throttled
+	// non-blocking refresh when today's window is requested.
 	todayStr := now.In(jakarta).Format("2006-01-02")
 	if period.FromDate <= todayStr && period.ToDate >= todayStr {
-		_ = s.RefreshRollups(ctx, 1)
+		s.triggerBackgroundRefresh(now)
+	}
+
+	interfaceName := strings.TrimSpace(filter.InterfaceName)
+	if filter.DeviceID <= 0 {
+		interfaceName = ""
+	}
+
+	cacheKey := reportCacheKey(period, filter.DeviceID, interfaceName)
+	if cached, ok := s.getCachedReport(cacheKey, now); ok {
+		return cached, nil
 	}
 
 	deviceName := ""
 	var configuredUplinks []string
-	interfaceName := strings.TrimSpace(filter.InterfaceName)
 	availableInterfaces := make([]string, 0)
 	if filter.DeviceID > 0 {
 		var rawUplink string
@@ -228,65 +372,161 @@ func (s *MySQLStore) Generate(ctx context.Context, filter Filter) (Report, error
 			filter.DeviceID,
 		).Scan(&deviceName, &rawUplink)
 		configuredUplinks = device.ParseUplinkInterfaces(rawUplink)
-		if ifaces, lErr := s.loadPhysicalInterfaces(ctx, filter.DeviceID); lErr == nil {
-			availableInterfaces = ifaces
-		}
-	} else {
-		interfaceName = ""
 	}
 
-	seriesMap := make(map[string]*bucketAcc)
-	ensureBucket := func(dayStr string) *bucketAcc {
-		key := dayStr
-		if period.GroupBy == "month" && len(dayStr) >= 7 {
-			key = dayStr[:7]
+	newBucketHelper := func() (map[string]*bucketAcc, func(string) *bucketAcc) {
+		m := make(map[string]*bucketAcc)
+		ensure := func(dayStr string) *bucketAcc {
+			key := dayStr
+			if period.GroupBy == "month" && len(dayStr) >= 7 {
+				key = dayStr[:7]
+			}
+			acc := m[key]
+			if acc == nil {
+				acc = &bucketAcc{key: key}
+				m[key] = acc
+			}
+			return acc
 		}
-		acc := seriesMap[key]
-		if acc == nil {
-			acc = &bucketAcc{key: key}
-			seriesMap[key] = acc
-		}
-		return acc
+		return m, ensure
 	}
 
-	activeDaySet := make(map[string]struct{})
-	markActiveDay := func(dayStr string) {
-		if dayStr != "" {
-			activeDaySet[dayStr] = struct{}{}
-		}
-	}
+	var (
+		internet    InternetQuality
+		traffic     TrafficSummary
+		sub         SubscriberQuality
+		rawStab     stabilityScanResult
+		tasks       TaskSummary
+		physIfaces  []string
 
-	internet, err := s.loadDeviceAndPingMetrics(ctx, period, filter.DeviceID, ensureBucket, markActiveDay)
-	if err != nil {
-		return Report{}, err
-	}
+		internetBuckets, ensureInternetBucket = newBucketHelper()
+		trafficBuckets, ensureTrafficBucket   = newBucketHelper()
+		subBuckets, ensureSubBucket           = newBucketHelper()
 
-	traffic, err := s.resolveAndLoadTraffic(
-		ctx, period, filter.DeviceID, deviceName, interfaceName, configuredUplinks, ensureBucket, markActiveDay,
+		internetDays = make(map[string]struct{})
+		trafficDays  = make(map[string]struct{})
+
+		firstErr error
+		errMu    sync.Mutex
 	)
-	if err != nil {
-		return Report{}, err
+
+	queryCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	recordErr := func(e error) {
+		if e == nil {
+			return
+		}
+		errMu.Lock()
+		if firstErr == nil {
+			firstErr = e
+			cancel()
+		}
+		errMu.Unlock()
 	}
 
-	sub, err := s.loadSubscriberAndONUMetrics(ctx, period, filter.DeviceID, ensureBucket)
-	if err != nil {
-		return Report{}, err
+	var wg sync.WaitGroup
+	wg.Add(5)
+
+	go func() {
+		defer wg.Done()
+		res, qErr := s.loadDeviceAndPingMetrics(queryCtx, period, filter.DeviceID, ensureInternetBucket, func(d string) {
+			if d != "" {
+				internetDays[d] = struct{}{}
+			}
+		})
+		if qErr != nil {
+			recordErr(qErr)
+			return
+		}
+		internet = res
+	}()
+
+	go func() {
+		defer wg.Done()
+		res, qErr := s.resolveAndLoadTraffic(
+			queryCtx, period, filter.DeviceID, deviceName, interfaceName, configuredUplinks,
+			ensureTrafficBucket,
+			func(d string) {
+				if d != "" {
+					trafficDays[d] = struct{}{}
+				}
+			},
+		)
+		if qErr != nil {
+			recordErr(qErr)
+			return
+		}
+		traffic = res
+	}()
+
+	go func() {
+		defer wg.Done()
+		res, qErr := s.loadSubscriberAndONUMetrics(queryCtx, period, filter.DeviceID, ensureSubBucket)
+		if qErr != nil {
+			recordErr(qErr)
+			return
+		}
+		sub = res
+	}()
+
+	go func() {
+		defer wg.Done()
+		res, qErr := s.scanStabilityAlerts(queryCtx, period, filter.DeviceID)
+		if qErr != nil {
+			recordErr(qErr)
+			return
+		}
+		rawStab = res
+	}()
+
+	go func() {
+		defer wg.Done()
+		res, qErr := s.loadTaskSummary(queryCtx, period, filter.DeviceID, now)
+		if qErr != nil {
+			recordErr(qErr)
+			return
+		}
+		tasks = res
+	}()
+
+	if filter.DeviceID > 0 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if ifaces, lErr := s.loadPhysicalInterfaces(queryCtx, filter.DeviceID); lErr == nil {
+				physIfaces = ifaces
+			}
+		}()
 	}
 
-	stab, err := s.loadStabilityMetrics(ctx, period, filter.DeviceID, ensureBucket, activeDaySet, sub)
-	if err != nil {
-		return Report{}, err
+	wg.Wait()
+	if firstErr != nil {
+		return Report{}, firstErr
+	}
+	if len(physIfaces) > 0 {
+		availableInterfaces = physIfaces
 	}
 
-	tasks, err := s.loadTaskSummary(ctx, period, filter.DeviceID, now)
-	if err != nil {
-		return Report{}, err
+	seriesMap, ensureBucket := newBucketHelper()
+	mergeBucketMap(seriesMap, internetBuckets)
+	mergeBucketMap(seriesMap, trafficBuckets)
+	mergeBucketMap(seriesMap, subBuckets)
+
+	activeDaySet := make(map[string]struct{}, len(internetDays)+len(trafficDays)+len(rawStab.activeDays))
+	for d := range internetDays {
+		activeDaySet[d] = struct{}{}
 	}
+	for d := range trafficDays {
+		activeDaySet[d] = struct{}{}
+	}
+
+	stab := s.finalizeStabilityMetrics(ctx, filter.DeviceID, rawStab, ensureBucket, activeDaySet, sub)
 
 	series := finalizeSeries(seriesMap, period.GroupBy)
 	health := ComputeHealthScore(internet, sub, stab, stab.ActiveDays)
 
-	return Report{
+	report := Report{
 		Period:              period,
 		DeviceID:            filter.DeviceID,
 		DeviceName:          deviceName,
@@ -300,7 +540,41 @@ func (s *MySQLStore) Generate(ctx context.Context, filter Filter) (Report, error
 		Tasks:               tasks,
 		Series:              series,
 		GeneratedAt:         now,
-	}, nil
+	}
+	s.putCachedReport(cacheKey, report, now)
+	return report, nil
+}
+
+func mergeBucketMap(dst, src map[string]*bucketAcc) {
+	for k, s := range src {
+		d := dst[k]
+		if d == nil {
+			copyVal := *s
+			dst[k] = &copyVal
+			continue
+		}
+		d.samples += s.samples
+		d.reachable += s.reachable
+		d.pingChecks += s.pingChecks
+		d.pingLatSum += s.pingLatSum
+		d.pingLossSum += s.pingLossSum
+		d.devLatSum += s.devLatSum
+		d.devLatSamples += s.devLatSamples
+		d.subDays += s.subDays
+		d.avgPPPoESum += s.avgPPPoESum
+		if s.maxPPPoE > d.maxPPPoE {
+			d.maxPPPoE = s.maxPPPoE
+		}
+		d.avgHotspotSum += s.avgHotspotSum
+		if s.maxHotspot > d.maxHotspot {
+			d.maxHotspot = s.maxHotspot
+		}
+		d.rxSum += s.rxSum
+		d.rxDays += s.rxDays
+		d.txSum += s.txSum
+		d.txDays += s.txDays
+		d.incidents += s.incidents
+	}
 }
 
 type bucketAcc struct {
@@ -1136,14 +1410,25 @@ func (s *MySQLStore) loadSubscriberAndONUMetrics(
 	return sub, nil
 }
 
-func (s *MySQLStore) loadStabilityMetrics(
+type stabilitySubjectAcc struct {
+	item        UnstableSubject
+	dailyCounts map[string]int
+}
+
+type stabilityScanResult struct {
+	totalIncidents int
+	offlineEvents  int
+	onlineEvents   int
+	offlineByDay   map[string]int
+	activeDays     map[string]struct{}
+	bySubject      map[string]*stabilitySubjectAcc
+}
+
+func (s *MySQLStore) scanStabilityAlerts(
 	ctx context.Context,
 	period ResolvedPeriod,
 	deviceID int64,
-	ensureBucket func(string) *bucketAcc,
-	activeDaySet map[string]struct{},
-	sub SubscriberQuality,
-) (StabilitySummary, error) {
+) (stabilityScanResult, error) {
 	query := `
 		SELECT a.device_id, d.name, a.subject_type, a.subject_key, a.subject_name, a.status, a.created_at
 		FROM alerts_log a
@@ -1160,16 +1445,15 @@ func (s *MySQLStore) loadStabilityMetrics(
 
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
-		return StabilitySummary{}, fmt.Errorf("query alerts for stability report: %w", err)
+		return stabilityScanResult{}, fmt.Errorf("query alerts for stability report: %w", err)
 	}
 	defer rows.Close()
 
-	type subAcc struct {
-		item        UnstableSubject
-		dailyCounts map[string]int
+	res := stabilityScanResult{
+		offlineByDay: make(map[string]int),
+		activeDays:   make(map[string]struct{}),
+		bySubject:    make(map[string]*stabilitySubjectAcc),
 	}
-	bySubject := make(map[string]*subAcc)
-	var stab StabilitySummary
 
 	for rows.Next() {
 		var (
@@ -1182,17 +1466,17 @@ func (s *MySQLStore) loadStabilityMetrics(
 			at      time.Time
 		)
 		if err := rows.Scan(&devID, &devName, &sType, &sKey, &sName, &status, &at); err != nil {
-			return StabilitySummary{}, fmt.Errorf("scan stability alert: %w", err)
+			return stabilityScanResult{}, fmt.Errorf("scan stability alert: %w", err)
 		}
 		at = at.UTC()
-		stab.TotalIncidents++
+		res.totalIncidents++
 		dayStr := at.In(jakarta).Format("2006-01-02")
-		activeDaySet[dayStr] = struct{}{}
+		res.activeDays[dayStr] = struct{}{}
 		if status == "offline" {
-			stab.OfflineEvents++
-			ensureBucket(dayStr).incidents++
+			res.offlineEvents++
+			res.offlineByDay[dayStr]++
 		} else {
-			stab.OnlineEvents++
+			res.onlineEvents++
 		}
 
 		cat := sType
@@ -1200,9 +1484,9 @@ func (s *MySQLStore) loadStabilityMetrics(
 			cat = "pppoe"
 		}
 		mapKey := fmt.Sprintf("%d:%s:%s", devID, cat, sKey)
-		entry := bySubject[mapKey]
+		entry := res.bySubject[mapKey]
 		if entry == nil {
-			entry = &subAcc{
+			entry = &stabilitySubjectAcc{
 				item: UnstableSubject{
 					DeviceID:    devID,
 					DeviceName:  devName,
@@ -1212,7 +1496,7 @@ func (s *MySQLStore) loadStabilityMetrics(
 				},
 				dailyCounts: make(map[string]int),
 			}
-			bySubject[mapKey] = entry
+			res.bySubject[mapKey] = entry
 		}
 		entry.item.Transitions++
 		entry.dailyCounts[dayStr]++
@@ -1226,7 +1510,30 @@ func (s *MySQLStore) loadStabilityMetrics(
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return StabilitySummary{}, fmt.Errorf("iterate stability alerts: %w", err)
+		return stabilityScanResult{}, fmt.Errorf("iterate stability alerts: %w", err)
+	}
+	return res, nil
+}
+
+func (s *MySQLStore) finalizeStabilityMetrics(
+	ctx context.Context,
+	deviceID int64,
+	raw stabilityScanResult,
+	ensureBucket func(string) *bucketAcc,
+	activeDaySet map[string]struct{},
+	sub SubscriberQuality,
+) StabilitySummary {
+	for dayStr := range raw.activeDays {
+		activeDaySet[dayStr] = struct{}{}
+	}
+	for dayStr, cnt := range raw.offlineByDay {
+		ensureBucket(dayStr).incidents += cnt
+	}
+
+	stab := StabilitySummary{
+		TotalIncidents: raw.totalIncidents,
+		OfflineEvents:  raw.offlineEvents,
+		OnlineEvents:   raw.onlineEvents,
 	}
 
 	activeDays := max(1, len(activeDaySet))
@@ -1237,14 +1544,14 @@ func (s *MySQLStore) loadStabilityMetrics(
 	popBase := max(minPop, int(math.Round(sub.AvgPPPoE))+sub.ONUTotal)
 
 	var (
-		flappingDaysTotal      int
-		intermittentDaysTotal  int
-		infraFlappingDays      int
-		infraIntermittentDays  int
+		flappingDaysTotal     int
+		intermittentDaysTotal int
+		infraFlappingDays     int
+		infraIntermittentDays int
 	)
 
 	candidates := make([]UnstableSubject, 0)
-	for _, entry := range bySubject {
+	for _, entry := range raw.bySubject {
 		it := entry.item
 		peakDaily := 0
 		for _, dayCnt := range entry.dailyCounts {
@@ -1286,7 +1593,7 @@ func (s *MySQLStore) loadStabilityMetrics(
 	stab.AvgDailyInfraIntermittent = round1(float64(infraIntermittentDays) / float64(activeDays))
 	stab.TopUnstable = sortTopUnstable(candidates, 10)
 	s.enrichUnstableIdentifiers(ctx, stab.TopUnstable)
-	return stab, nil
+	return stab
 }
 
 // enrichUnstableIdentifiers populates MACAddress for ONU rows (from olt_onus)

@@ -98,6 +98,7 @@ func (s *Server) syncDeviceONUs(c *gin.Context) {
 		s.internalError(c, "failed to save polled onus", err)
 		return
 	}
+	s.invalidateNOCReportCache()
 
 	items, summary, err := s.oltonus.ListByDevice(c.Request.Context(), id, oltonu.Filter{})
 	if err != nil {
@@ -146,6 +147,7 @@ func (s *Server) updateONUAlias(c *gin.Context) {
 		s.internalError(c, "failed to update onu alias", err)
 		return
 	}
+	s.invalidateNOCReportCache()
 
 	c.JSON(http.StatusOK, gin.H{"data": updated})
 }

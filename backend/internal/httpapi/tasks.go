@@ -89,6 +89,7 @@ func (s *Server) createNOCTask(c *gin.Context) {
 		s.internalError(c, "failed to create noc task", err)
 		return
 	}
+	s.invalidateNOCReportCache()
 	c.JSON(http.StatusCreated, gin.H{"data": task})
 }
 
@@ -123,6 +124,7 @@ func (s *Server) updateNOCTask(c *gin.Context) {
 		s.internalError(c, "failed to update noc task", err)
 		return
 	}
+	s.invalidateNOCReportCache()
 	c.JSON(http.StatusOK, gin.H{"data": task})
 }
 
@@ -157,6 +159,7 @@ func (s *Server) moveNOCTask(c *gin.Context) {
 		s.internalError(c, "failed to move noc task", err)
 		return
 	}
+	s.invalidateNOCReportCache()
 	c.JSON(http.StatusOK, gin.H{"data": task})
 }
 
@@ -179,5 +182,6 @@ func (s *Server) deleteNOCTask(c *gin.Context) {
 		s.internalError(c, "failed to delete noc task", err)
 		return
 	}
+	s.invalidateNOCReportCache()
 	c.Status(http.StatusNoContent)
 }

@@ -222,8 +222,12 @@ export async function listTraffic(range = '1h', limit = 120): Promise<TrafficPoi
 	return payload.data;
 }
 
-export async function listInterfaces(deviceId?: number): Promise<InterfaceInfo[]> {
-	const path = deviceId ? `/api/v1/devices/${deviceId}/interfaces` : '/api/v1/interfaces';
+export async function listInterfaces(
+	deviceId?: number,
+	options?: { reportable?: boolean }
+): Promise<InterfaceInfo[]> {
+	const base = deviceId ? `/api/v1/devices/${deviceId}/interfaces` : '/api/v1/interfaces';
+	const path = options?.reportable ? `${base}?reportable=1` : base;
 	const payload = await request<{ data: InterfaceInfo[] }>(path);
 	return payload.data;
 }

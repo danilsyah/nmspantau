@@ -83,3 +83,22 @@ func TestBuildInterfaceBatchArgs(t *testing.T) {
 		t.Fatalf("empty status should encode as nil, got %v", args[16])
 	}
 }
+
+func TestIsDynamicPPPoEInterface(t *testing.T) {
+	dynamic := []string{"<pppoe-user1>", "  <PPPoE-220budi> ", "pppoe-out1", "pppoe-s99"}
+	for _, name := range dynamic {
+		if !IsDynamicPPPoEInterface(name) {
+			t.Errorf("expected %q to be classified as dynamic PPPoE", name)
+		}
+	}
+
+	keep := []string{
+		"ether1-isp", "sfp-sfpplus1", "vlan101-PPPOE", "bridge-pppoe",
+		"epon 0/1/1", "ge 0/0/1", "xge 0/0/2", "wlan1",
+	}
+	for _, name := range keep {
+		if IsDynamicPPPoEInterface(name) {
+			t.Errorf("expected %q NOT to be classified as dynamic PPPoE", name)
+		}
+	}
+}

@@ -8,13 +8,32 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"nmsjaringanku/backend/internal/metrics"
+	"nmsjaringanku/backend/internal/nocreport"
 )
+
+func wantReportableInterfaces(c *gin.Context) bool {
+	v := strings.ToLower(strings.TrimSpace(c.Query("reportable")))
+	return v == "1" || v == "true" || v == "yes"
+}
+
+func filterReportableInterfaces(items []metrics.InterfaceInfo) []metrics.InterfaceInfo {
+	out := make([]metrics.InterfaceInfo, 0, len(items))
+	for _, item := range items {
+		if nocreport.IsReportableInterfaceName(item.Name) {
+			out = append(out, item)
+		}
+	}
+	return out
+}
 
 func (s *Server) listInterfaces(c *gin.Context) {
 	items, err := s.listInterfaceRows(c.Request.Context(), 0)
 	if err != nil {
 		s.internalError(c, "failed to list interfaces", err)
 		return
+	}
+	if wantReportableInterfaces(c) {
+		items = filterReportableInterfaces(items)
 	}
 	c.JSON(http.StatusOK, gin.H{"data": items})
 }
@@ -33,6 +52,9 @@ func (s *Server) listDeviceInterfaces(c *gin.Context) {
 	if err != nil {
 		s.internalError(c, "failed to list device interfaces", err)
 		return
+	}
+	if wantReportableInterfaces(c) {
+		items = filterReportableInterfaces(items)
 	}
 	c.JSON(http.StatusOK, gin.H{"data": items})
 }

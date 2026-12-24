@@ -167,3 +167,40 @@ func TestListDeviceTrafficRejectsLongInterface(t *testing.T) {
 		t.Fatalf("expected 400, got %d", recorder.Code)
 	}
 }
+
+func TestListInterfacesReportableFilter(t *testing.T) {
+	store := &stubInterfaceStore{
+		listFn: func(int64) ([]metrics.InterfaceInfo, error) {
+			return []metrics.InterfaceInfo{
+				{DeviceID: 1, Name: "ether1-isp"},
+				{DeviceID: 1, Name: "vlan2345-PMY"},
+				{DeviceID: 1, Name: "bridge-lan"},
+				{DeviceID: 1, Name: "<pppoe-196sujadi>"},
+				{DeviceID: 1, Name: "pppoe-out1"},
+				{DeviceID: 1, Name: "lo"},
+			}, nil
+		},
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/interfaces?reportable=1", nil)
+	rec := httptest.NewRecorder()
+	newInterfaceTestHandler(&stubStore{}, store, &stubMetricStore{}).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var payload struct {
+		Data []metrics.InterfaceInfo `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if len(payload.Data) != 3 {
+		t.Fatalf("expected 3 reportable interfaces, got %d: %+v", len(payload.Data), payload.Data)
+	}
+	for _, item := range payload.Data {
+		if item.Name == "<pppoe-196sujadi>" || item.Name == "pppoe-out1" || item.Name == "lo" {
+			t.Fatalf("unexpected non-reportable interface returned: %q", item.Name)
+		}
+	}
+}

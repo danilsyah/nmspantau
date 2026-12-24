@@ -159,6 +159,12 @@ func (s *Server) WithNOCReports(store nocreport.Store) *Server {
 	return s
 }
 
+func (s *Server) invalidateNOCReportCache() {
+	if cache, ok := s.nocReports.(interface{ InvalidateCache() }); ok {
+		cache.InvalidateCache()
+	}
+}
+
 func (s *Server) WithNOCTasks(store noctask.Store) *Server {
 	if store != nil {
 		s.nocTasks = store

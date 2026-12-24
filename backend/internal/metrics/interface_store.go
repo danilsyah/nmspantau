@@ -59,9 +59,21 @@ func NewMySQLInterfaceStore(db *sql.DB) *MySQLInterfaceStore {
 }
 
 const (
-	interfaceBatchChunkSize = 200
-	pruneChunkSize          = 5000
+	interfaceBatchChunkSize  = 200
+	pruneChunkSize           = 5000
+	maxPPPoEPruneRowsPerPass = 200000
 )
+
+// IsDynamicPPPoEInterface identifies transient Mikrotik PPPoE subscriber
+// interfaces (e.g. "<pppoe-user>" or "pppoe-user"). Their latest operational
+// state and caller ID are still persisted in network_interface_latest for
+// alerts/anomalies, while skipping 30-second historical rows in
+// network_interface_metrics keeps table size ~90% smaller on memory-constrained
+// servers.
+func IsDynamicPPPoEInterface(name string) bool {
+	low := strings.ToLower(strings.TrimSpace(name))
+	return strings.HasPrefix(low, "<pppoe-") || strings.HasPrefix(low, "pppoe-")
+}
 
 func (s *MySQLInterfaceStore) RecordBatch(ctx context.Context, inputs []InterfaceRecordInput) error {
 	if len(inputs) == 0 {
@@ -75,14 +87,26 @@ func (s *MySQLInterfaceStore) RecordBatch(ctx context.Context, inputs []Interfac
 	defer func() { _ = tx.Rollback() }()
 
 	now := time.Now().UTC()
-	for start := 0; start < len(inputs); start += interfaceBatchChunkSize {
-		end := min(start+interfaceBatchChunkSize, len(inputs))
-		chunk := inputs[start:end]
 
-		if err := execInterfaceChunkInsert(ctx, tx, chunk, now); err != nil {
+	// Only persist non-PPPoE interfaces into time-series history.
+	historyInputs := make([]InterfaceRecordInput, 0, len(inputs))
+	for _, item := range inputs {
+		if !IsDynamicPPPoEInterface(item.Name) {
+			historyInputs = append(historyInputs, item)
+		}
+	}
+
+	for start := 0; start < len(historyInputs); start += interfaceBatchChunkSize {
+		end := min(start+interfaceBatchChunkSize, len(historyInputs))
+		if err := execInterfaceChunkInsert(ctx, tx, historyInputs[start:end], now); err != nil {
 			return err
 		}
-		if err := execInterfaceLatestUpsert(ctx, tx, chunk, now); err != nil {
+	}
+
+	// Keep all interfaces (including dynamic PPPoE) fresh in the latest snapshot table.
+	for start := 0; start < len(inputs); start += interfaceBatchChunkSize {
+		end := min(start+interfaceBatchChunkSize, len(inputs))
+		if err := execInterfaceLatestUpsert(ctx, tx, inputs[start:end], now); err != nil {
 			return err
 		}
 	}
@@ -296,6 +320,33 @@ func (s *MySQLInterfaceStore) PruneBefore(ctx context.Context, cutoff time.Time)
 			return total, fmt.Errorf("read pruned interface metric count: %w", err)
 		}
 		total += deleted
+		if deleted < pruneChunkSize {
+			break
+		}
+	}
+
+	// Gradually clean up any legacy dynamic PPPoE time-series rows in small
+	// chunks so InnoDB stays responsive on low-RAM hosts.
+	var pppoeDeleted int64
+	for pppoeDeleted < maxPPPoEPruneRowsPerPass {
+		if ctx.Err() != nil {
+			return total, ctx.Err()
+		}
+		result, err := s.db.ExecContext(ctx,
+			`DELETE FROM network_interface_metrics
+			 WHERE interface_name LIKE '<pppoe-%' OR interface_name LIKE 'pppoe-%'
+			 LIMIT ?`,
+			pruneChunkSize,
+		)
+		if err != nil {
+			return total, fmt.Errorf("prune legacy pppoe interface metrics: %w", err)
+		}
+		deleted, err := result.RowsAffected()
+		if err != nil {
+			return total, fmt.Errorf("read pruned pppoe interface metric count: %w", err)
+		}
+		total += deleted
+		pppoeDeleted += deleted
 		if deleted < pruneChunkSize {
 			break
 		}
