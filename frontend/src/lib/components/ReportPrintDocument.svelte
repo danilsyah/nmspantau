@@ -475,20 +475,8 @@
 							</td>
 							<td><span class="rpd-pill neutral">{item.category.toUpperCase()}</span></td>
 							<td>
-								<span
-									class={`rpd-pill ${
-										item.severity === 'flapping'
-											? 'bad'
-											: item.severity === 'intermittent'
-												? 'warn'
-												: 'neutral'
-									}`}
-								>
-									{item.severity === 'flapping'
-										? 'Flapping'
-										: item.severity === 'intermittent'
-											? 'Intermittent'
-											: 'Tidak Stabil'}
+								<span class={`rpd-pill ${item.severity === 'flapping' ? 'bad' : 'warn'}`}>
+									{item.severity === 'flapping' ? 'Flapping' : 'Intermittent'}
 								</span>
 							</td>
 							<td>

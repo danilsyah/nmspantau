@@ -125,7 +125,7 @@ type UnstableSubject struct {
 	PeakDailyTransitions int       `json:"peakDailyTransitions"`
 	OfflineCount         int       `json:"offlineCount"`
 	OnlineCount          int       `json:"onlineCount"`
-	Severity             string    `json:"severity"` // flapping, intermittent, unstable
+	Severity             string    `json:"severity"` // flapping, intermittent
 	LastEventAt          time.Time `json:"lastEventAt"`
 }
 

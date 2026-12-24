@@ -686,13 +686,8 @@
 										class="status"
 										class:offline={item.severity === 'flapping'}
 										class:anomaly={item.severity === 'intermittent'}
-										class:unknown={item.severity === 'unstable'}
 									>
-										{item.severity === 'flapping'
-											? 'Flapping'
-											: item.severity === 'intermittent'
-												? 'Intermittent'
-												: 'Tidak Stabil'}
+										{item.severity === 'flapping' ? 'Flapping' : 'Intermittent'}
 									</span>
 								</td>
 								<td class="mono">

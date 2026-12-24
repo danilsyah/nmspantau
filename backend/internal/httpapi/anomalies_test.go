@@ -85,6 +85,7 @@ func TestListAnomaliesRejectsInvalidFilters(t *testing.T) {
 		"/api/v1/anomalies?window=30d",
 		"/api/v1/anomalies?category=wifi",
 		"/api/v1/anomalies?severity=high",
+		"/api/v1/anomalies?severity=unstable",
 		"/api/v1/anomalies?deviceId=abc",
 		"/api/v1/anomalies?minTransitions=1",
 	} {

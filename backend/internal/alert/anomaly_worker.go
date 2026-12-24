@@ -123,8 +123,7 @@ func (w *AnomalyWorker) RunOnce(ctx context.Context) {
 
 	now := w.nowFn().UTC()
 
-	// Only intermittent and flapping items trigger anomaly notifications;
-	// 2-transition "unstable" items already fired standard offline/online alerts.
+	// Only intermittent and flapping items trigger anomaly notifications.
 	active := make([]anomaly.Item, 0, len(report.Items))
 	for _, item := range report.Items {
 		if item.Severity == anomaly.SeverityFlapping || item.Severity == anomaly.SeverityIntermittent {

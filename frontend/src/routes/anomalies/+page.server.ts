@@ -11,7 +11,6 @@ const EMPTY_REPORT = (window: AnomalyWindow): AnomalyReport => ({
 		total: 0,
 		flapping: 0,
 		intermittent: 0,
-		unstable: 0,
 		pppoe: 0,
 		onu: 0,
 		interface: 0,

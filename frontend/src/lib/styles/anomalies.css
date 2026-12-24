@@ -48,11 +48,6 @@
 	color: var(--warning);
 }
 
-.anomaly-badge.severity-unstable {
-	background: #eff6ff;
-	color: var(--primary);
-}
-
 .anomaly-cat.cat-pppoe {
 	background: #eff6ff;
 	color: #1d4ed8;
@@ -115,7 +110,7 @@
 
 .anomaly-legend {
 	display: grid;
-	grid-template-columns: repeat(3, minmax(0, 1fr));
+	grid-template-columns: repeat(2, minmax(0, 1fr));
 	gap: 16px;
 	padding: 18px 22px 22px;
 }

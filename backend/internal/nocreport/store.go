@@ -1265,18 +1265,15 @@ func (s *MySQLStore) loadStabilityMetrics(
 			}
 		}
 		it.PeakDailyTransitions = peakDaily
-		if peakDaily < 2 {
+		if peakDaily < 3 {
 			continue
 		}
-		switch {
-		case peakDaily >= 6:
+		if peakDaily >= 6 {
 			it.Severity = "flapping"
 			stab.FlappingSubjects++
-		case peakDaily >= 3:
+		} else {
 			it.Severity = "intermittent"
 			stab.IntermittentSubjects++
-		default:
-			it.Severity = "unstable"
 		}
 		candidates = append(candidates, it)
 	}

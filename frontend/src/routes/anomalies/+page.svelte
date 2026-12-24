@@ -114,8 +114,7 @@
 	const severityTabs: { value: 'all' | AnomalySeverity; label: string }[] = [
 		{ value: 'all', label: 'Semua tingkat' },
 		{ value: 'flapping', label: 'Flapping' },
-		{ value: 'intermittent', label: 'Intermittent' },
-		{ value: 'unstable', label: 'Tidak Stabil' }
+		{ value: 'intermittent', label: 'Intermittent' }
 	];
 
 	function statusBadgeClass(status: string): string {
@@ -158,7 +157,7 @@
 		<h1>Anomali &amp; Flapping</h1>
 		<p class="muted">
 			Deteksi koneksi PPPoE, perangkat ONU OLT, dan interface perangkat yang mengalami indikasi
-			flapping, intermittent, atau tidak stabil.
+			flapping atau intermittent.
 		</p>
 	</div>
 	<div class="onu-head-actions">
@@ -216,16 +215,16 @@
 			tone: 'warning'
 		},
 		{
-			label: 'Tidak Stabil',
-			value: summary.unstable,
-			hint: 'Sempat terputus lalu pulih (pantau)',
-			tone: 'neutral'
-		},
-		{
-			label: 'Total Terdeteksi',
+			label: 'Total Anomali',
 			value: summary.total,
 			hint: `PPPoE: ${summary.pppoe} · ONU: ${summary.onu} · Interface: ${summary.interface}`,
 			tone: 'primary'
+		},
+		{
+			label: 'Total Transisi',
+			value: summary.totalTransitions,
+			hint: `Kejadian putus/pulih dalam ${windowLabel(data.window).toLowerCase()}`,
+			tone: 'neutral'
 		}
 	]}
 />
@@ -510,14 +509,8 @@
 			<span class="anomaly-badge severity-intermittent">Intermittent</span>
 			<p>
 				Terjadi <strong>3–5 transisi</strong> putus-sambung berulang dalam rentang waktu. Perlu
-				pengecekan berkala pada jalur ODP/ONU atau sesi PPPoE pelanggan.
-			</p>
-		</div>
-		<div class="anomaly-legend-item">
-			<span class="anomaly-badge severity-unstable">Tidak Stabil</span>
-			<p>
-				Terjadi <strong>2 transisi</strong> (terputus lalu pulih kembali). Ditandai sebagai
-				pantauan awal agar lonjakan gangguan cepat terdeteksi sebelum menjadi flapping.
+				pengecekan berkala pada jalur ODP/ONU atau sesi PPPoE pelanggan. Subjek dengan ≤ 2 transisi
+				tidak ditampilkan sebagai anomali.
 			</p>
 		</div>
 	</div>

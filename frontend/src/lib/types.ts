@@ -354,7 +354,7 @@ export function connectionSummary(
 }
 
 export type AnomalyCategory = 'pppoe' | 'onu' | 'interface';
-export type AnomalySeverity = 'flapping' | 'intermittent' | 'unstable';
+export type AnomalySeverity = 'flapping' | 'intermittent';
 export type AnomalyWindow = '1h' | '6h' | '24h' | '7d';
 
 export interface AnomalyTransition {
@@ -389,7 +389,6 @@ export interface AnomalySummary {
 	total: number;
 	flapping: number;
 	intermittent: number;
-	unstable: number;
 	pppoe: number;
 	onu: number;
 	interface: number;
@@ -411,8 +410,7 @@ export const ANOMALY_CATEGORY_LABELS: Record<AnomalyCategory, string> = {
 
 export const ANOMALY_SEVERITY_LABELS: Record<AnomalySeverity, string> = {
 	flapping: 'Flapping',
-	intermittent: 'Intermittent',
-	unstable: 'Tidak Stabil'
+	intermittent: 'Intermittent'
 };
 
 export function anomalyCategoryLabel(value: AnomalyCategory): string {
@@ -621,7 +619,7 @@ export interface ReportUnstableSubject {
 	peakDailyTransitions?: number;
 	offlineCount: number;
 	onlineCount: number;
-	severity: 'flapping' | 'intermittent' | 'unstable';
+	severity: 'flapping' | 'intermittent';
 	lastEventAt: string;
 }
 

@@ -14,7 +14,7 @@ import (
 func (s *Server) listAnomalies(c *gin.Context) {
 	filter := anomaly.Filter{
 		Window:         anomaly.Window24h,
-		MinTransitions: 2,
+		MinTransitions: 3,
 	}
 
 	if raw := strings.TrimSpace(c.Query("window")); raw != "" {
@@ -41,7 +41,7 @@ func (s *Server) listAnomalies(c *gin.Context) {
 		filter.Severity = anomaly.Severity(raw)
 		if !filter.Severity.Valid() {
 			writeError(c, http.StatusBadRequest, "invalid_severity", "Tingkat anomali tidak valid.", map[string]string{
-				"severity": "Gunakan flapping, intermittent, atau unstable.",
+				"severity": "Gunakan flapping atau intermittent.",
 			})
 			return
 		}

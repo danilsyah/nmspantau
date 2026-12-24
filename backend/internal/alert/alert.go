@@ -162,15 +162,11 @@ func BuildAnomalyMessageWithBrand(item anomaly.Item, window anomaly.Window, bran
 		brand = appsettings.DefaultBrandName
 	}
 
-	severityLabel := "Tidak Stabil"
-	severityIcon := "⚡"
-	switch item.Severity {
-	case anomaly.SeverityFlapping:
+	severityLabel := "Intermittent"
+	severityIcon := "⚠️"
+	if item.Severity == anomaly.SeverityFlapping {
 		severityLabel = "Flapping"
 		severityIcon = "🚨"
-	case anomaly.SeverityIntermittent:
-		severityLabel = "Intermittent"
-		severityIcon = "⚠️"
 	}
 
 	categoryLabel := "Interface"

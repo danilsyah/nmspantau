@@ -1,4 +1,4 @@
-// Package anomaly detects flapping, intermittent, and unstable PPPoE sessions,
+// Package anomaly detects flapping and intermittent PPPoE sessions,
 // OLT ONUs, and device interfaces from recorded status transition history.
 package anomaly
 
@@ -32,12 +32,11 @@ type Severity string
 const (
 	SeverityFlapping     Severity = "flapping"
 	SeverityIntermittent Severity = "intermittent"
-	SeverityUnstable     Severity = "unstable"
 )
 
 func (s Severity) Valid() bool {
 	switch s {
-	case SeverityFlapping, SeverityIntermittent, SeverityUnstable:
+	case SeverityFlapping, SeverityIntermittent:
 		return true
 	default:
 		return false
@@ -50,10 +49,8 @@ func severityRank(s Severity) int {
 		return 0
 	case SeverityIntermittent:
 		return 1
-	case SeverityUnstable:
-		return 2
 	default:
-		return 3
+		return 2
 	}
 }
 
@@ -132,7 +129,6 @@ type Summary struct {
 	Total            int `json:"total"`
 	Flapping         int `json:"flapping"`
 	Intermittent     int `json:"intermittent"`
-	Unstable         int `json:"unstable"`
 	PPPoE            int `json:"pppoe"`
 	ONU              int `json:"onu"`
 	Interface        int `json:"interface"`
@@ -198,22 +194,16 @@ func isPPPoESubject(name string) bool {
 	return strings.HasPrefix(lower, "<pppoe-") || strings.HasPrefix(lower, "pppoe-")
 }
 
-// Classify assigns flapping, intermittent, or unstable severity from transition
-// frequency and average cycle duration.
-func Classify(transitions, offlineCount int, avgCycleSeconds *int64) (Severity, bool) {
-	if transitions < 2 {
+// Classify assigns flapping or intermittent severity from transition frequency
+// and average cycle duration. Subjects with fewer than 3 transitions are ignored.
+func Classify(transitions, _ int, avgCycleSeconds *int64) (Severity, bool) {
+	if transitions < 3 {
 		return "", false
 	}
 	if transitions >= 6 || (transitions >= 4 && avgCycleSeconds != nil && *avgCycleSeconds <= 900) {
 		return SeverityFlapping, true
 	}
-	if transitions >= 3 {
-		return SeverityIntermittent, true
-	}
-	if offlineCount >= 1 {
-		return SeverityUnstable, true
-	}
-	return "", false
+	return SeverityIntermittent, true
 }
 
 // Aggregate groups chronological alert events into ranked anomaly items.
@@ -229,8 +219,8 @@ func Aggregate(
 		window = Window24h
 	}
 	minTransitions := filter.MinTransitions
-	if minTransitions < 2 {
-		minTransitions = 2
+	if minTransitions < 3 {
+		minTransitions = 3
 	}
 
 	type bucket struct {
@@ -401,8 +391,6 @@ func Aggregate(
 			summary.Flapping++
 		case SeverityIntermittent:
 			summary.Intermittent++
-		case SeverityUnstable:
-			summary.Unstable++
 		}
 		switch item.Category {
 		case CategoryPPPoE:
@@ -427,10 +415,8 @@ func buildReason(severity Severity, transitions, offlineCount int, avgCycleSecon
 	switch severity {
 	case SeverityFlapping:
 		parts = append(parts, fmt.Sprintf("Flapping berat (%d transisi, %d× putus)", transitions, offlineCount))
-	case SeverityIntermittent:
-		parts = append(parts, fmt.Sprintf("Putus-sambung berulang (%d transisi, %d× putus)", transitions, offlineCount))
 	default:
-		parts = append(parts, fmt.Sprintf("Terputus lalu pulih (%d× putus)", offlineCount))
+		parts = append(parts, fmt.Sprintf("Putus-sambung berulang (%d transisi, %d× putus)", transitions, offlineCount))
 	}
 	if avgCycleSeconds != nil && *avgCycleSeconds > 0 {
 		parts = append(parts, "rata-rata jeda "+formatShortDuration(*avgCycleSeconds))
