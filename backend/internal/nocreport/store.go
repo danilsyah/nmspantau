@@ -557,6 +557,7 @@ func mergeBucketMap(dst, src map[string]*bucketAcc) {
 		d.reachable += s.reachable
 		d.pingChecks += s.pingChecks
 		d.pingLatSum += s.pingLatSum
+		d.pingLatWeight += s.pingLatWeight
 		d.pingLossSum += s.pingLossSum
 		d.devLatSum += s.devLatSum
 		d.devLatSamples += s.devLatSamples
@@ -583,6 +584,7 @@ type bucketAcc struct {
 	reachable      int
 	pingChecks     int
 	pingLatSum     float64
+	pingLatWeight  int
 	pingLossSum    float64
 	devLatSum      float64
 	devLatSamples  int
@@ -666,14 +668,16 @@ func (s *MySQLStore) loadDeviceAndPingMetrics(
 		return InternetQuality{}, fmt.Errorf("iterate daily device rollups: %w", err)
 	}
 
-	// Ping quality by day & target (restricted to Router devices for global reports)
+	// Ping quality by day & target (restricted to Router devices for global reports).
+	// Weight avg_latency_ms by reachable_count (since daily AVG excludes NULL
+	// unreachable checks) so partial-outage days never skew latency.
 	pingQuery := `
 		SELECT DATE_FORMAT(p.day_date, '%Y-%m-%d'),
 		       d.name,
 		       p.target_key, MAX(p.target_name), MAX(p.target_host),
 		       SUM(p.check_count), SUM(p.reachable_count),
-		       SUM(COALESCE(p.avg_latency_ms, 0) * p.check_count),
-		       SUM(CASE WHEN p.avg_latency_ms IS NOT NULL THEN p.check_count ELSE 0 END),
+		       SUM(CASE WHEN p.avg_latency_ms IS NOT NULL THEN p.avg_latency_ms * GREATEST(p.reachable_count, 1) ELSE 0 END),
+		       SUM(CASE WHEN p.avg_latency_ms IS NOT NULL THEN GREATEST(p.reachable_count, 1) ELSE 0 END),
 		       MAX(p.max_latency_ms),
 		       SUM(COALESCE(p.avg_packet_loss, 0) * p.check_count)
 		FROM daily_ping_rollups p
@@ -742,6 +746,7 @@ func (s *MySQLStore) loadDeviceAndPingMetrics(
 		acc := ensureBucket(day)
 		acc.pingChecks += checks
 		acc.pingLatSum += latSum
+		acc.pingLatWeight += latCnt
 		acc.pingLossSum += lossSum
 
 		tAcc := byTarget[tKey]
@@ -1553,6 +1558,7 @@ func (s *MySQLStore) finalizeStabilityMetrics(
 	candidates := make([]UnstableSubject, 0)
 	for _, entry := range raw.bySubject {
 		it := entry.item
+		isCoreInfra := it.Category == "interface" && IsReportableInterfaceName(it.SubjectName)
 		peakDaily := 0
 		for _, dayCnt := range entry.dailyCounts {
 			if dayCnt > peakDaily {
@@ -1561,12 +1567,12 @@ func (s *MySQLStore) finalizeStabilityMetrics(
 			switch {
 			case dayCnt >= 6:
 				flappingDaysTotal++
-				if it.Category == "interface" {
+				if isCoreInfra {
 					infraFlappingDays++
 				}
 			case dayCnt >= 3:
 				intermittentDaysTotal++
-				if it.Category == "interface" {
+				if isCoreInfra {
 					infraIntermittentDays++
 				}
 			}
@@ -1599,7 +1605,7 @@ func (s *MySQLStore) finalizeStabilityMetrics(
 // enrichUnstableIdentifiers populates MACAddress for ONU rows (from olt_onus)
 // and PPPoE/interface rows (Caller ID MAC from network_interface_latest).
 func (s *MySQLStore) enrichUnstableIdentifiers(ctx context.Context, items []UnstableSubject) {
-	if len(items) == 0 {
+	if len(items) == 0 || s.db == nil {
 		return
 	}
 
@@ -1716,10 +1722,12 @@ func finalizeSeries(seriesMap map[string]*bucketAcc, groupBy string) []TrendBuck
 			item.UptimePct = &v
 		}
 		if acc.pingChecks > 0 {
-			lat := round2(acc.pingLatSum / float64(acc.pingChecks))
 			loss := round2(acc.pingLossSum / float64(acc.pingChecks))
-			item.AvgLatencyMs = &lat
 			item.AvgPacketLoss = &loss
+			if acc.pingLatWeight > 0 {
+				lat := round2(acc.pingLatSum / float64(acc.pingLatWeight))
+				item.AvgLatencyMs = &lat
+			}
 		} else if acc.devLatSamples > 0 {
 			lat := round2(acc.devLatSum / float64(acc.devLatSamples))
 			item.AvgLatencyMs = &lat

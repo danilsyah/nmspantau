@@ -318,15 +318,18 @@ func ComputeHealthScore(internet InternetQuality, sub SubscriberQuality, stab St
 	}
 
 	internetScore := 100.0
-	if internet.AvgPacketLoss != nil {
-		// 1% packet loss costs 12 pts
-		internetScore -= *internet.AvgPacketLoss * 12.0
+	hasInternet := internet.TotalPingChecks > 0 || internet.AvgPacketLoss != nil
+	if hasInternet {
+		if internet.AvgPacketLoss != nil {
+			// 1% packet loss costs 12 pts
+			internetScore -= *internet.AvgPacketLoss * 12.0
+		}
+		if internet.AvgLatencyMs != nil && *internet.AvgLatencyMs > 30 {
+			// Every 10ms above 30ms costs 2.5 pts
+			internetScore -= (*internet.AvgLatencyMs - 30.0) * 0.25
+		}
+		internetScore = clampScore(internetScore)
 	}
-	if internet.AvgLatencyMs != nil && *internet.AvgLatencyMs > 30 {
-		// Every 10ms above 30ms costs 2.5 pts
-		internetScore -= (*internet.AvgLatencyMs - 30.0) * 0.25
-	}
-	internetScore = clampScore(internetScore)
 
 	stabilityScore := 100.0
 	if daysCount < 1 {
@@ -360,10 +363,15 @@ func ComputeHealthScore(internet InternetQuality, sub SubscriberQuality, stab St
 	}
 
 	var score float64
-	if hasOptical {
+	switch {
+	case hasInternet && hasOptical:
 		score = availability*0.30 + internetScore*0.30 + stabilityScore*0.25 + opticalScore*0.15
-	} else {
+	case hasInternet && !hasOptical:
 		score = availability*0.35 + internetScore*0.35 + stabilityScore*0.30
+	case !hasInternet && hasOptical:
+		score = availability*0.40 + stabilityScore*0.35 + opticalScore*0.25
+	default:
+		score = availability*0.55 + stabilityScore*0.45
 	}
 	score = math.Round(score*10) / 10
 

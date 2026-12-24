@@ -22,6 +22,10 @@
 	let slaModalOpen = $state(false);
 
 	const report = $derived(data.report);
+	const hasInternetPing = $derived(
+		(report?.internet.totalPingChecks ?? 0) > 0 || (report?.internet.avgPacketLoss ?? null) !== null
+	);
+	const hasOpticalOnu = $derived((report?.subscribers.onuTotal ?? 0) > 0);
 	const canManageDevices = $derived((data.permissions ?? []).includes('devices.manage'));
 	const isCurrentInterfaceUplink = $derived.by(() => {
 		const target = report?.interfaceName?.trim().toLowerCase();
@@ -331,19 +335,19 @@
 			<div class="health-pillar">
 				<div class="health-pillar-head">
 					<span>Kualitas Internet</span>
-					<strong>{report.health.breakdown.internet.toFixed(1)}</strong>
+					<strong>{hasInternetPing ? report.health.breakdown.internet.toFixed(1) : 'N/A'}</strong>
 				</div>
 				<div class="health-bar-track">
 					<div
-						class={`health-bar-fill ${pillarTone(report.health.breakdown.internet)}`}
-						style={`width: ${report.health.breakdown.internet}%`}
+						class={`health-bar-fill ${hasInternetPing ? pillarTone(report.health.breakdown.internet) : ''}`}
+						style={`width: ${hasInternetPing ? report.health.breakdown.internet : 0}%`}
 					></div>
 				</div>
 				<span class="health-pillar-note">
-					{#if (report.internet.pingSources?.length ?? 0) > 0}
-						Router: {report.internet.pingSources?.join(', ')}
+					{#if hasInternetPing}
+						Router: {report.internet.pingSources?.join(', ') || 'Aktif'}
 					{:else}
-						Belum ada ping router
+						Tidak berlaku (bukan Router · bobot 0%)
 					{/if}
 				</span>
 			</div>
@@ -367,17 +371,21 @@
 			<div class="health-pillar">
 				<div class="health-pillar-head">
 					<span>Kesehatan Optik ONU</span>
-					<strong>{report.health.breakdown.optical.toFixed(1)}</strong>
+					<strong>{hasOpticalOnu ? report.health.breakdown.optical.toFixed(1) : 'N/A'}</strong>
 				</div>
 				<div class="health-bar-track">
 					<div
-						class={`health-bar-fill ${pillarTone(report.health.breakdown.optical)}`}
-						style={`width: ${report.health.breakdown.optical}%`}
+						class={`health-bar-fill ${hasOpticalOnu ? pillarTone(report.health.breakdown.optical) : ''}`}
+						style={`width: ${hasOpticalOnu ? report.health.breakdown.optical : 0}%`}
 					></div>
 				</div>
 				<span class="health-pillar-note">
-					{report.subscribers.onuOnline}/{report.subscribers.onuTotal} online · {report.subscribers
-						.onuWeakSignal} lemah
+					{#if hasOpticalOnu}
+						{report.subscribers.onuOnline}/{report.subscribers.onuTotal} online · {report
+							.subscribers.onuWeakSignal} lemah
+					{:else}
+						Tidak berlaku (bukan OLT · bobot 0%)
+					{/if}
 				</span>
 			</div>
 		</div>
@@ -398,9 +406,11 @@
 							: 'danger'
 			},
 			{
-				label: 'Latency & Packet Loss',
+				label: hasInternetPing ? 'Latency & Packet Loss' : 'Latency Polling Perangkat',
 				value: formatLatency(report.internet.avgLatencyMs),
-				hint: `Puncak ${formatLatency(report.internet.maxLatencyMs)} · Loss ${formatPercent(report.internet.avgPacketLoss)}`,
+				hint: hasInternetPing
+					? `Puncak ${formatLatency(report.internet.maxLatencyMs)} · Loss ${formatPercent(report.internet.avgPacketLoss)}`
+					: `Puncak ${formatLatency(report.internet.maxLatencyMs)} · non-router`,
 				tone: (report.internet.avgPacketLoss ?? 0) <= 1 ? 'primary' : 'warning'
 			},
 			{

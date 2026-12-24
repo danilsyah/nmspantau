@@ -60,6 +60,23 @@
 		return 'bad';
 	}
 
+	const hasInternetPing = $derived(
+		report.internet.totalPingChecks > 0 || report.internet.avgPacketLoss !== null
+	);
+	const hasOpticalOnu = $derived(report.subscribers.onuTotal > 0);
+	const slaWeightSummary = $derived.by(() => {
+		if (hasInternetPing && hasOpticalOnu) {
+			return 'Ketersediaan 30% · Internet 30% · Kestabilan 25% · Optik ONU 15%';
+		}
+		if (hasInternetPing && !hasOpticalOnu) {
+			return 'Ketersediaan 35% · Internet 35% · Kestabilan 30%';
+		}
+		if (!hasInternetPing && hasOpticalOnu) {
+			return 'Ketersediaan 40% · Kestabilan 35% · Optik ONU 25%';
+		}
+		return 'Ketersediaan 55% · Kestabilan 45%';
+	});
+
 	const uptimeTone = $derived(
 		(report.internet.deviceUptimePct ?? 100) >= 99
 			? 'good'
@@ -172,21 +189,21 @@
 				<div class="rpd-pillar">
 					<div class="rpd-pillar-top">
 						<span>Kualitas Internet</span>
-						<strong>{report.health.breakdown.internet.toFixed(1)}</strong>
+						<strong>{hasInternetPing ? report.health.breakdown.internet.toFixed(1) : 'N/A'}</strong>
 					</div>
 					<div class="rpd-bar-track">
 						<div
-							class={`rpd-bar-fill ${pillarTone(report.health.breakdown.internet)}`}
-							style={`width: ${report.health.breakdown.internet}%`}
+							class={`rpd-bar-fill ${hasInternetPing ? pillarTone(report.health.breakdown.internet) : ''}`}
+							style={`width: ${hasInternetPing ? report.health.breakdown.internet : 0}%`}
 						></div>
 					</div>
 					<span class="rpd-pillar-note">
-						{#if (report.internet.pingSources?.length ?? 0) > 0}
-							Router: {report.internet.pingSources?.join(', ')} · Loss {formatPercent(
+						{#if hasInternetPing}
+							Router: {report.internet.pingSources?.join(', ') || 'Aktif'} · Loss {formatPercent(
 								report.internet.avgPacketLoss
 							)}
 						{:else}
-							Belum ada data ping router
+							Tidak berlaku (bukan Router · bobot 0%)
 						{/if}
 					</span>
 				</div>
@@ -212,18 +229,22 @@
 				<div class="rpd-pillar">
 					<div class="rpd-pillar-top">
 						<span>Kesehatan Optik ONU</span>
-						<strong>{report.health.breakdown.optical.toFixed(1)}</strong>
+						<strong>{hasOpticalOnu ? report.health.breakdown.optical.toFixed(1) : 'N/A'}</strong>
 					</div>
 					<div class="rpd-bar-track">
 						<div
-							class={`rpd-bar-fill ${pillarTone(report.health.breakdown.optical)}`}
-							style={`width: ${report.health.breakdown.optical}%`}
+							class={`rpd-bar-fill ${hasOpticalOnu ? pillarTone(report.health.breakdown.optical) : ''}`}
+							style={`width: ${hasOpticalOnu ? report.health.breakdown.optical : 0}%`}
 						></div>
 					</div>
 					<span class="rpd-pillar-note">
-						{report.subscribers.onuOnline}/{report.subscribers.onuTotal} online ({report.subscribers.onuOnlinePct.toFixed(
-							1
-						)}%) · {report.subscribers.onuWeakSignal} lemah
+						{#if hasOpticalOnu}
+							{report.subscribers.onuOnline}/{report.subscribers.onuTotal} online ({report.subscribers.onuOnlinePct.toFixed(
+								1
+							)}%) · {report.subscribers.onuWeakSignal} lemah
+						{:else}
+							Tidak berlaku (bukan OLT · bobot 0%)
+						{/if}
 					</span>
 				</div>
 			</div>
@@ -503,9 +524,7 @@
 		Grade A (≥90 Sangat Baik) · B (80–89,9 Baik) · C (65–79,9 Perlu Perhatian) · D (&lt;65 Kritis)
 		·
 		<strong>Bobot:</strong>
-		{report.subscribers.onuTotal > 0
-			? 'Ketersediaan 30% · Internet 30% · Kestabilan 25% · Optik ONU 15%'
-			: 'Ketersediaan 35% · Internet 35% · Kestabilan 30%'}
+		{slaWeightSummary}
 	</div>
 
 	<footer class="rpd-signoff">

@@ -162,3 +162,40 @@ func TestPickAutoUplinkInterface(t *testing.T) {
 		t.Fatalf("expected ge 0/0/1, got %q", got)
 	}
 }
+
+func TestComputeHealthScoreRedistributesWeightsWithoutInternetPing(t *testing.T) {
+	// OLT-only report: no router ping checks (TotalPingChecks=0, AvgPacketLoss=nil),
+	// should weight Availability 40% / Stability 35% / Optical 25% instead of inflating
+	// score with a 30% Internet=100 phantom pillar.
+	oltUptime := 98.16 // availability = 90.8
+	snmpLat := 51.5    // SNMP poll latency must NOT penalize internetScore
+	oltHealth := ComputeHealthScore(
+		InternetQuality{DeviceUptimePct: &oltUptime, AvgLatencyMs: &snmpLat, TotalPingChecks: 0},
+		SubscriberQuality{ONUTotal: 94, ONUOnline: 86, ONUOffline: 8, ONUWeakSignal: 3},
+		StabilitySummary{ActiveDays: 10, PopulationBase: 94, AvgDailyFlapping: 1.6, AvgDailyIntermittent: 2.3},
+		10,
+	)
+	// Expected: 90.8*0.40 + 62.0*0.35 + 84.0*0.25 = 36.32 + 21.70 + 21.00 = 79.0 (Grade C)
+	if oltHealth.Score < 78.5 || oltHealth.Score > 79.5 || oltHealth.Grade != "C" {
+		t.Fatalf("expected OLT score ~79.0 (Grade C), got %.1f (%s) breakdown=%+v",
+			oltHealth.Score, oltHealth.Grade, oltHealth.Breakdown)
+	}
+
+	// Switch-only report: no router ping checks and no ONUs,
+	// should weight Availability 55% / Stability 45% and ignore SNMP poll latency.
+	swUptime := 99.96 // availability = 99.8
+	swHealth := ComputeHealthScore(
+		InternetQuality{DeviceUptimePct: &swUptime, AvgLatencyMs: &snmpLat, TotalPingChecks: 0},
+		SubscriberQuality{},
+		StabilitySummary{
+			ActiveDays: 10, PopulationBase: 20,
+			AvgDailyIntermittent: 0.2, AvgDailyInfraIntermittent: 0.2,
+		},
+		10,
+	)
+	// Stability = 100 - (0.6/20*100)*6.5 = 80.5 -> 99.8*0.55 + 80.5*0.45 = 54.89 + 36.225 = 91.1
+	if swHealth.Score < 90.8 || swHealth.Score > 91.4 || swHealth.Grade != "A" {
+		t.Fatalf("expected Switch score ~91.1 (Grade A), got %.1f (%s) breakdown=%+v",
+			swHealth.Score, swHealth.Grade, swHealth.Breakdown)
+	}
+}

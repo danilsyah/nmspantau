@@ -270,7 +270,7 @@
 {#if series.length === 0}
 	<div class="chart-empty">
 		Belum ada data ringkasan harian untuk periode terpilih. Collector mencatat ringkasan otomatis
-		setiap 15 menit.
+		setiap 5 menit.
 	</div>
 {:else}
 	<div class="report-chart-shell">

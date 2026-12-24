@@ -10,13 +10,30 @@
 
 	let { open, report, onClose }: Props = $props();
 
+	const hasInternet = $derived(
+		(report?.internet.totalPingChecks ?? 0) > 0 || report?.internet.avgPacketLoss !== null
+	);
 	const hasOptical = $derived((report?.subscribers.onuTotal ?? 0) > 0);
 
-	const weights = $derived(
-		hasOptical
-			? { availability: 30, internet: 30, stability: 25, optical: 15 }
-			: { availability: 35, internet: 35, stability: 30, optical: 0 }
-	);
+	const weights = $derived.by(() => {
+		if (hasInternet && hasOptical) {
+			return { availability: 30, internet: 30, stability: 25, optical: 15 };
+		}
+		if (hasInternet && !hasOptical) {
+			return { availability: 35, internet: 35, stability: 30, optical: 0 };
+		}
+		if (!hasInternet && hasOptical) {
+			return { availability: 40, internet: 0, stability: 35, optical: 25 };
+		}
+		return { availability: 55, internet: 0, stability: 45, optical: 0 };
+	});
+
+	const weightModeLabel = $derived.by(() => {
+		if (hasInternet && hasOptical) return 'Aktif (Global/Full): 30 / 30 / 25 / 15%';
+		if (hasInternet && !hasOptical) return 'Aktif (Router, tanpa OLT): 35 / 35 / 30%';
+		if (!hasInternet && hasOptical) return 'Aktif (OLT, tanpa ping router): 40 / 35 / 25%';
+		return 'Aktif (Switch/Non-Router): 55 / 45%';
+	});
 
 	const liveRows = $derived.by(() => {
 		if (!report) return [];
@@ -28,22 +45,24 @@
 				weight: weights.availability,
 				points: (b.availability * weights.availability) / 100,
 				detail: `Uptime ${formatPercent(report.internet.deviceUptimePct)}`
-			},
-			{
+			}
+		];
+		if (hasInternet) {
+			rows.push({
 				name: 'Kualitas Internet (SLA Ketat)',
 				score: b.internet,
 				weight: weights.internet,
 				points: (b.internet * weights.internet) / 100,
 				detail: `Loss ${formatPercent(report.internet.avgPacketLoss)} · Latency ${formatLatency(report.internet.avgLatencyMs)}`
-			},
-			{
-				name: 'Kestabilan Koneksi',
-				score: b.stability,
-				weight: weights.stability,
-				points: (b.stability * weights.stability) / 100,
-				detail: `${(report.stability.avgDailyFlapping ?? 0).toFixed(1)} flap · ${(report.stability.avgDailyIntermittent ?? 0).toFixed(1)} inter/hr (${report.stability.populationBase ?? 0} koneksi)`
-			}
-		];
+			});
+		}
+		rows.push({
+			name: 'Kestabilan Koneksi',
+			score: b.stability,
+			weight: weights.stability,
+			points: (b.stability * weights.stability) / 100,
+			detail: `${(report.stability.avgDailyFlapping ?? 0).toFixed(1)} flap · ${(report.stability.avgDailyIntermittent ?? 0).toFixed(1)} inter/hr (${report.stability.populationBase ?? 0} koneksi)`
+		});
 		if (hasOptical) {
 			rows.push({
 				name: 'Kesehatan Optik ONU',
@@ -195,9 +214,7 @@
 				<section class="sla-section">
 					<h3 class="sla-sec-title">
 						2. Bobot &amp; Rumus 4 Pilar Penilaian
-						<span class="sla-weight-note">
-							({hasOptical ? 'Aktif dengan OLT: 30 / 30 / 25 / 15%' : 'Tanpa OLT: 35 / 35 / 30%'})
-						</span>
+						<span class="sla-weight-note">({weightModeLabel})</span>
 					</h3>
 
 					<div class="sla-pillar-list">

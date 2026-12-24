@@ -124,3 +124,100 @@ func TestMergeBucketMapDeterministic(t *testing.T) {
 		t.Fatalf("unexpected merged bucket for 2026-12-23: %+v", d23)
 	}
 }
+
+func TestFinalizeSeriesNullLatencyOnFullPingOutage(t *testing.T) {
+	series := finalizeSeries(map[string]*bucketAcc{
+		"2026-12-15": {
+			key:           "2026-12-15",
+			samples:       16,
+			reachable:     0,
+			pingChecks:    12,
+			pingLatSum:    0,
+			pingLatWeight: 0, // 100% outage -> NULL avg_latency_ms in rollup
+			pingLossSum:   1200,
+		},
+		"2026-12-17": {
+			key:           "2026-12-17",
+			samples:       100,
+			reachable:     99,
+			pingChecks:    10,
+			pingLatSum:    120,
+			pingLatWeight: 8, // 8 reachable checks averaged 15ms; 2 failed checks
+			pingLossSum:   200,
+		},
+	}, "day")
+
+	if len(series) != 2 {
+		t.Fatalf("expected 2 buckets, got %d", len(series))
+	}
+	outage := series[0]
+	if outage.AvgLatencyMs != nil {
+		t.Fatalf("expected nil AvgLatencyMs on 100%% outage day, got %.2f", *outage.AvgLatencyMs)
+	}
+	if outage.AvgPacketLoss == nil || *outage.AvgPacketLoss != 100 {
+		t.Fatalf("expected 100%% packet loss on outage day, got %v", outage.AvgPacketLoss)
+	}
+
+	partial := series[1]
+	if partial.AvgLatencyMs == nil || *partial.AvgLatencyMs != 15 {
+		t.Fatalf("expected 15.0ms weighted by pingLatWeight (8), got %v", partial.AvgLatencyMs)
+	}
+	if partial.AvgPacketLoss == nil || *partial.AvgPacketLoss != 20 {
+		t.Fatalf("expected 20%% packet loss, got %v", partial.AvgPacketLoss)
+	}
+}
+
+func TestStabilityInfraWeightExcludesVPNTunnels(t *testing.T) {
+	store := NewMySQLStore(nil)
+	raw := stabilityScanResult{
+		totalIncidents: 16,
+		offlineEvents:  8,
+		onlineEvents:   8,
+		offlineByDay:   map[string]int{"2026-12-24": 8},
+		activeDays:     map[string]struct{}{"2026-12-24": {}},
+		bySubject: map[string]*stabilitySubjectAcc{
+			"6:interface:TOPSETTING-VPN": {
+				item: UnstableSubject{
+					DeviceID: 6, DeviceName: "RO-X86", Category: "interface",
+					SubjectKey: "TOPSETTING-VPN", SubjectName: "TOPSETTING-VPN",
+					Transitions: 10, OfflineCount: 5, OnlineCount: 5,
+				},
+				dailyCounts: map[string]int{"2026-12-24": 10},
+			},
+			"15:interface:ether6": {
+				item: UnstableSubject{
+					DeviceID: 15, DeviceName: "SW-DISTRIBUSI", Category: "interface",
+					SubjectKey: "ether6", SubjectName: "ether6",
+					Transitions: 4, OfflineCount: 2, OnlineCount: 2,
+				},
+				dailyCounts: map[string]int{"2026-12-24": 4},
+			},
+		},
+	}
+
+	buckets := map[string]*bucketAcc{}
+	ensure := func(d string) *bucketAcc {
+		if buckets[d] == nil {
+			buckets[d] = &bucketAcc{key: d}
+		}
+		return buckets[d]
+	}
+
+	stab := store.finalizeStabilityMetrics(
+		context.Background(), 0, raw, ensure,
+		map[string]struct{}{"2026-12-24": {}},
+		SubscriberQuality{AvgPPPoE: 500, ONUTotal: 150},
+	)
+
+	// TOPSETTING-VPN still counts toward total flapping, but MUST NOT trigger 3x core infra flapping.
+	if stab.AvgDailyFlapping != 1.0 {
+		t.Fatalf("expected AvgDailyFlapping=1.0, got %.1f", stab.AvgDailyFlapping)
+	}
+	if stab.AvgDailyInfraFlapping != 0.0 {
+		t.Fatalf("expected VPN tunnel NOT to count as core infra flapping, got %.1f", stab.AvgDailyInfraFlapping)
+	}
+	// Physical ether6 MUST count as core infra intermittent.
+	if stab.AvgDailyInfraIntermittent != 1.0 {
+		t.Fatalf("expected physical ether6 to count as core infra intermittent=1.0, got %.1f", stab.AvgDailyInfraIntermittent)
+	}
+}
