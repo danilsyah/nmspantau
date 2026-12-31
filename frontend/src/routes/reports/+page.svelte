@@ -618,8 +618,8 @@
 			<div>
 				<h2 class="card-title">Rekap Downtime per Perangkat</h2>
 				<p class="card-subtitle">
-					Frekuensi kejadian perangkat down dan akumulasi durasi off selama periode {report.period
-						.label}.
+					Kejadian perangkat benar-benar mati/offline (gagal dijangkau ≥ 3× polling berturut-turut /
+					±90 detik) selama periode {report.period.label}.
 				</p>
 			</div>
 			<span class="chip">

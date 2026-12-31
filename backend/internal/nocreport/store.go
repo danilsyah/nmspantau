@@ -174,7 +174,7 @@ func (s *MySQLStore) RefreshRollups(ctx context.Context, daysBack int) error {
 	nowWIB := s.nowFn().In(jakarta)
 	startWIB := time.Date(nowWIB.Year(), nowWIB.Month(), nowWIB.Day(), 0, 0, 0, 0, jakarta).AddDate(0, 0, -(daysBack - 1))
 	startUTC := startWIB.UTC()
-	lookbackUTC := startUTC.Add(-5 * time.Minute)
+	lookbackUTC := startUTC.Add(-10 * time.Minute)
 
 	if _, err := s.db.ExecContext(ctx,
 		`INSERT INTO daily_device_rollups (
@@ -193,17 +193,44 @@ func (s *MySQLStore) RefreshRollups(ctx context.Context, daysBack int) error {
 				packet_loss,
 				rx_bps,
 				tx_bps,
+				SUM(CASE WHEN reachable = 1 THEN 1 ELSE 0 END) OVER (PARTITION BY device_id ORDER BY recorded_at ASC, id ASC) AS run_grp,
 				LAG(reachable) OVER (PARTITION BY device_id ORDER BY recorded_at ASC, id ASC) AS prev_reachable,
 				LEAD(recorded_at) OVER (PARTITION BY device_id ORDER BY recorded_at ASC, id ASC) AS next_recorded_at
 			FROM network_metrics
 			WHERE recorded_at >= ?
+		),
+		run_lengths AS (
+			SELECT
+				device_id,
+				run_grp,
+				COUNT(*) AS fail_streak
+			FROM ordered
+			WHERE reachable = 0
+			GROUP BY device_id, run_grp
+		),
+		annotated AS (
+			SELECT
+				o.device_id,
+				o.recorded_at,
+				o.day_date,
+				o.reachable,
+				o.latency_ms,
+				o.packet_loss,
+				o.rx_bps,
+				o.tx_bps,
+				o.prev_reachable,
+				o.next_recorded_at,
+				COALESCE(rl.fail_streak, 0) AS fail_streak
+			FROM ordered o
+			LEFT JOIN run_lengths rl
+			  ON o.reachable = 0 AND rl.device_id = o.device_id AND rl.run_grp = o.run_grp
 		)
 		SELECT day_date,
 		       device_id,
 		       COUNT(*) AS sample_count,
 		       SUM(CASE WHEN reachable THEN 1 ELSE 0 END) AS reachable_count,
-		       SUM(CASE WHEN reachable = 0 AND (prev_reachable IS NULL OR prev_reachable = 1) THEN 1 ELSE 0 END) AS down_count,
-		       SUM(CASE WHEN reachable = 0 THEN LEAST(GREATEST(COALESCE(TIMESTAMPDIFF(SECOND, recorded_at, next_recorded_at), 30), 1), 120) ELSE 0 END) AS downtime_seconds,
+		       SUM(CASE WHEN reachable = 0 AND fail_streak >= 3 AND (prev_reachable IS NULL OR prev_reachable = 1) THEN 1 ELSE 0 END) AS down_count,
+		       SUM(CASE WHEN reachable = 0 AND fail_streak >= 3 THEN LEAST(GREATEST(COALESCE(TIMESTAMPDIFF(SECOND, recorded_at, next_recorded_at), 30), 1), 120) ELSE 0 END) AS downtime_seconds,
 		       AVG(latency_ms) AS avg_latency_ms,
 		       MAX(latency_ms) AS max_latency_ms,
 		       AVG(packet_loss) AS avg_packet_loss,
@@ -211,7 +238,7 @@ func (s *MySQLStore) RefreshRollups(ctx context.Context, daysBack int) error {
 		       MAX(rx_bps) AS max_rx_bps,
 		       CAST(AVG(tx_bps) AS UNSIGNED) AS avg_tx_bps,
 		       MAX(tx_bps) AS max_tx_bps
-		FROM ordered
+		FROM annotated
 		WHERE recorded_at >= ?
 		GROUP BY day_date, device_id
 		ON DUPLICATE KEY UPDATE

@@ -409,8 +409,9 @@
 		<div class="rpd-sec-head">
 			<h2 class="rpd-sec-title">4. Rekap Downtime per Perangkat</h2>
 			<p class="rpd-sec-note">
-				Total {totalDeviceDowntime.count.toLocaleString('id-ID')}× down · durasi off {totalDeviceDowntime.seconds >
-				0
+				Down terkonfirmasi (≥ 3× gagal berturut / ±90d) · total {totalDeviceDowntime.count.toLocaleString(
+					'id-ID'
+				)}× down · off {totalDeviceDowntime.seconds > 0
 					? formatDurationSeconds(totalDeviceDowntime.seconds)
 					: '0d'}
 			</p>

@@ -207,11 +207,20 @@ func (s *MySQLStore) MarkSeenWithUptime(ctx context.Context, id int64, seenAt ti
 	return nil
 }
 
-// MarkOffline records that a periodic poll failed to reach the device without
-// overwriting its last_seen_at timestamp. It stamps status_changed_at and
-// last_offline_at only upon entering offline so downtime accumulates accurately.
+// MarkOffline records that a device is confirmed unreachable starting now.
 func (s *MySQLStore) MarkOffline(ctx context.Context, id int64) error {
-	now := time.Now().UTC()
+	return s.MarkOfflineAt(ctx, id, time.Now().UTC())
+}
+
+// MarkOfflineAt records that a device became unreachable at offlineSince without
+// overwriting its last_seen_at timestamp. It stamps status_changed_at and
+// last_offline_at only upon entering offline so downtime accumulates from the
+// first failed poll.
+func (s *MySQLStore) MarkOfflineAt(ctx context.Context, id int64, offlineSince time.Time) error {
+	at := offlineSince.UTC()
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
 	result, err := s.db.ExecContext(ctx,
 		`UPDATE rtrwnet_devices
 		 SET status_changed_at = CASE
@@ -225,7 +234,7 @@ func (s *MySQLStore) MarkOffline(ctx context.Context, id int64) error {
 		     uptime_seconds = NULL,
 		     status = ?
 		 WHERE id = ?`,
-		now, now, StatusOffline, id,
+		at, at, StatusOffline, id,
 	)
 	if err != nil {
 		return fmt.Errorf("mark device %d offline: %w", id, err)

@@ -35,6 +35,11 @@ type ratePair struct {
 	txBps *uint64
 }
 
+const (
+	DefaultOfflineThreshold = 3
+	DefaultOLTPollInterval  = 2 * time.Minute
+)
+
 type WorkerOptions struct {
 	Interval           time.Duration
 	Timeout            time.Duration
@@ -46,6 +51,8 @@ type WorkerOptions struct {
 	OLTStore           oltonu.Store
 	OLTPoller          oltonu.Poller
 	OLTTimeout         time.Duration
+	OLTPollInterval    time.Duration
+	OfflineThreshold   int
 	ONUMaintenance     appsettings.ONUMaintenanceReader
 }
 
@@ -65,6 +72,8 @@ type Worker struct {
 	interval           time.Duration
 	timeout            time.Duration
 	oltTimeout         time.Duration
+	oltPollInterval    time.Duration
+	offlineThreshold   int
 	concurrency        int
 	retention          time.Duration
 	interfaceRetention time.Duration
@@ -75,6 +84,9 @@ type Worker struct {
 	lastInterfaceCallerIDs map[interfaceKey]string
 	lastHotspotCounters    map[subscriberKey]counterSnapshot
 	oltInFlight            map[int64]bool
+	lastOLTPolledAt        map[int64]time.Time
+	consecutiveFails       map[int64]int
+	firstFailAt            map[int64]time.Time
 	lastPrunedAt           time.Time
 }
 
@@ -90,6 +102,14 @@ func NewWorker(devices device.Store, metricStore metrics.Store, poller Poller, l
 	oltTimeout := opts.OLTTimeout
 	if oltTimeout <= 0 {
 		oltTimeout = 40 * time.Second
+	}
+	oltPollInterval := opts.OLTPollInterval
+	if oltPollInterval <= 0 {
+		oltPollInterval = DefaultOLTPollInterval
+	}
+	offlineThreshold := opts.OfflineThreshold
+	if offlineThreshold <= 0 {
+		offlineThreshold = DefaultOfflineThreshold
 	}
 	concurrency := opts.Concurrency
 	if concurrency <= 0 {
@@ -120,6 +140,8 @@ func NewWorker(devices device.Store, metricStore metrics.Store, poller Poller, l
 		interval:               interval,
 		timeout:                timeout,
 		oltTimeout:             oltTimeout,
+		oltPollInterval:        oltPollInterval,
+		offlineThreshold:       offlineThreshold,
 		concurrency:            concurrency,
 		retention:              opts.Retention,
 		interfaceRetention:     interfaceRetention,
@@ -128,6 +150,9 @@ func NewWorker(devices device.Store, metricStore metrics.Store, poller Poller, l
 		lastInterfaceCallerIDs: make(map[interfaceKey]string),
 		lastHotspotCounters:    make(map[subscriberKey]counterSnapshot),
 		oltInFlight:            make(map[int64]bool),
+		lastOLTPolledAt:        make(map[int64]time.Time),
+		consecutiveFails:       make(map[int64]int),
+		firstFailAt:            make(map[int64]time.Time),
 	}
 }
 
@@ -254,6 +279,11 @@ func (w *Worker) pollDevice(ctx context.Context, dev device.Device) {
 	}
 
 	if sample.Reachable {
+		w.mu.Lock()
+		delete(w.consecutiveFails, dev.ID)
+		delete(w.firstFailAt, dev.ID)
+		w.mu.Unlock()
+
 		type uptimeMarker interface {
 			MarkSeenWithUptime(ctx context.Context, id int64, seenAt time.Time, uptimeSec *uint64) error
 		}
@@ -269,10 +299,38 @@ func (w *Worker) pollDevice(ctx context.Context, dev device.Device) {
 		return
 	}
 
-	if err := w.devices.MarkOffline(ctx, dev.ID); err != nil {
-		w.logger.Error("failed to mark device offline", "device_id", dev.ID, "error", err)
+	w.mu.Lock()
+	w.consecutiveFails[dev.ID]++
+	failCount := w.consecutiveFails[dev.ID]
+	downSince, hasFirst := w.firstFailAt[dev.ID]
+	if !hasFirst {
+		downSince = recordedAt
+		w.firstFailAt[dev.ID] = downSince
 	}
-	w.logger.Debug("device poll unreachable", "device_id", dev.ID, "name", dev.Name, "reason", sample.Message)
+	w.mu.Unlock()
+
+	if failCount < w.offlineThreshold {
+		w.logger.Debug("device poll failed (awaiting confirmation)",
+			"device_id", dev.ID, "name", dev.Name,
+			"consecutive_fails", failCount, "threshold", w.offlineThreshold,
+			"reason", sample.Message,
+		)
+		return
+	}
+
+	type offlineAtMarker interface {
+		MarkOfflineAt(ctx context.Context, id int64, offlineSince time.Time) error
+	}
+	var offErr error
+	if marker, ok := w.devices.(offlineAtMarker); ok {
+		offErr = marker.MarkOfflineAt(ctx, dev.ID, downSince)
+	} else {
+		offErr = w.devices.MarkOffline(ctx, dev.ID)
+	}
+	if offErr != nil {
+		w.logger.Error("failed to mark device offline", "device_id", dev.ID, "error", offErr)
+	}
+	w.logger.Debug("device poll unreachable (confirmed offline)", "device_id", dev.ID, "name", dev.Name, "consecutive_fails", failCount, "reason", sample.Message)
 }
 
 func (w *Worker) previousCounter(ctx context.Context, deviceID int64) *counterSnapshot {
@@ -441,12 +499,18 @@ func (w *Worker) triggerOLTONUPoll(ctx context.Context, dev device.Device) {
 		return
 	}
 
+	now := time.Now().UTC()
 	w.mu.Lock()
 	if w.oltInFlight[dev.ID] {
 		w.mu.Unlock()
 		return
 	}
+	if last, ok := w.lastOLTPolledAt[dev.ID]; ok && now.Sub(last) < w.oltPollInterval {
+		w.mu.Unlock()
+		return
+	}
 	w.oltInFlight[dev.ID] = true
+	w.lastOLTPolledAt[dev.ID] = now
 	w.mu.Unlock()
 
 	go func() {

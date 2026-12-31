@@ -78,7 +78,7 @@ func (p *SNMPPoller) Poll(ctx context.Context, dev device.Device) Sample {
 		Community: dev.SNMPCommunity,
 		Version:   gosnmp.Version2c,
 		Timeout:   timeout,
-		Retries:   1,
+		Retries:   2,
 		MaxOids:   10,
 		Context:   ctx,
 	}

@@ -337,10 +337,11 @@ func TestWorkerComputesThroughputAndUpdatesStatus(t *testing.T) {
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	worker := NewWorker(devStore, metricStore, poller, logger, WorkerOptions{
-		Interval:    30 * time.Second,
-		Timeout:     2 * time.Second,
-		Concurrency: 2,
-		Interfaces:  interfaceStore,
+		Interval:         30 * time.Second,
+		Timeout:          2 * time.Second,
+		Concurrency:      2,
+		OfflineThreshold: 1,
+		Interfaces:       interfaceStore,
 	})
 
 	worker.RunOnce(context.Background())
@@ -370,6 +371,47 @@ func TestWorkerComputesThroughputAndUpdatesStatus(t *testing.T) {
 	latestInterface := interfaceStore.batches[1][0]
 	if latestInterface.Name != "ether1" || latestInterface.RxBps == nil || *latestInterface.RxBps != 100_000 {
 		t.Fatalf("unexpected interface sample: %+v", latestInterface)
+	}
+}
+
+func TestWorkerRequiresConsecutiveFailuresBeforeMarkingOffline(t *testing.T) {
+	devStore := &fakeDeviceStore{
+		devices: []device.Device{{ID: 17, Name: "OLT-E-CDATA-02"}},
+	}
+	metricStore := &fakeMetricStore{}
+	reachable := false
+	poller := &fakePoller{
+		fn: func(device.Device) Sample {
+			return Sample{RecordedAt: time.Now().UTC(), Reachable: reachable}
+		},
+	}
+	worker := NewWorker(devStore, metricStore, poller, slog.New(slog.NewTextHandler(io.Discard, nil)), WorkerOptions{})
+	ctx := context.Background()
+
+	// 1st and 2nd transient SNMP timeouts must NOT mark device offline.
+	worker.RunOnce(ctx)
+	worker.RunOnce(ctx)
+	if len(devStore.offline) != 0 {
+		t.Fatalf("expected 0 offline marks after 2 transient fails, got %d", len(devStore.offline))
+	}
+
+	// Recovery resets the consecutive failure counter.
+	reachable = true
+	worker.RunOnce(ctx)
+	if len(devStore.seen) != 1 {
+		t.Fatalf("expected 1 seen mark, got %d", len(devStore.seen))
+	}
+
+	// 3 consecutive failures confirm real device outage and mark offline.
+	reachable = false
+	worker.RunOnce(ctx)
+	worker.RunOnce(ctx)
+	if len(devStore.offline) != 0 {
+		t.Fatalf("expected still 0 offline marks after 2 consecutive fails post-reset, got %d", len(devStore.offline))
+	}
+	worker.RunOnce(ctx)
+	if len(devStore.offline) != 1 {
+		t.Fatalf("expected device marked offline on 3rd consecutive failure, got %d", len(devStore.offline))
 	}
 }
 
