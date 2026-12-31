@@ -4,7 +4,14 @@
 	import StatGrid from '#lib/components/StatGrid.svelte';
 	import TablePagination from '#lib/components/TablePagination.svelte';
 	import TrafficChart from '#lib/components/TrafficChart.svelte';
-	import { formatBps, formatDateTime, formatLatency, formatPercent } from '#lib/format';
+	import {
+		formatBps,
+		formatDateTime,
+		formatDurationSeconds,
+		formatLatency,
+		formatPercent,
+		formatShortDateTime
+	} from '#lib/format';
 	import { createLiveRefresh } from '#lib/liveRefresh.svelte';
 	import { pingStatusLabel, statusLabel, typeLabel, type PingDeviceTargetHealth } from '#lib/types';
 
@@ -430,6 +437,7 @@
 						<th>Perangkat</th>
 						<th>Tipe</th>
 						<th>Status</th>
+						<th>Uptime / Downtime</th>
 						<th>Ditambahkan</th>
 						<th><span class="sr-only">Aksi</span></th>
 					</tr>
@@ -447,6 +455,41 @@
 							</td>
 							<td><span class="chip">{typeLabel(device.deviceType)}</span></td>
 							<td><span class={`status ${device.status}`}>{statusLabel(device.status)}</span></td>
+							<td class="mono">
+								{#if device.status === 'online'}
+									<div class="device-cell">
+										<span style="color: var(--success, #15803d); font-weight: 600;">
+											Up: {formatDurationSeconds(device.uptimeSeconds)}
+										</span>
+										{#if device.lastDowntimeSeconds !== null && device.lastDowntimeSeconds !== undefined}
+											<span
+												class="device-ip"
+												title={device.lastOfflineAt ? formatDateTime(device.lastOfflineAt) : undefined}
+											>
+												Down lalu: {formatDurationSeconds(device.lastDowntimeSeconds)}{device.lastOfflineAt
+													? ` (${formatShortDateTime(device.lastOfflineAt)})`
+													: ''}
+											</span>
+										{/if}
+									</div>
+								{:else if device.status === 'offline'}
+									<div class="device-cell">
+										<span style="color: var(--danger, #dc2626); font-weight: 600;">
+											Down: {formatDurationSeconds(device.downtimeSeconds)}
+										</span>
+										{#if device.statusChangedAt || device.lastOfflineAt}
+											<span
+												class="device-ip"
+												title={formatDateTime(device.statusChangedAt ?? device.lastOfflineAt)}
+											>
+												Mulai: {formatShortDateTime(device.statusChangedAt ?? device.lastOfflineAt)} WIB
+											</span>
+										{/if}
+									</div>
+								{:else}
+									—
+								{/if}
+							</td>
 							<td class="mono">{formatDateTime(device.createdAt)}</td>
 							<td>
 								<div class="row-actions">

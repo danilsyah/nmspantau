@@ -93,6 +93,11 @@ func (p *MikrotikPoller) pollAPI(ctx context.Context, dev device.Device, now tim
 
 	if len(resource.Re) > 0 {
 		sample.CPUUsage, sample.MemUsage = parseMikrotikResource(resource.Re[0].Map)
+		if rawUp := strings.TrimSpace(resource.Re[0].Map["uptime"]); rawUp != "" {
+			if secs := subscribers.ParseRouterOSUptime(rawUp); secs > 0 {
+				sample.UptimeSeconds = uint64Ptr(secs)
+			}
+		}
 	}
 
 	var activePPPRows []map[string]string
@@ -225,7 +230,13 @@ func (p *MikrotikPoller) pollHTTP(ctx context.Context, dev device.Device, now ti
 		LatencyMS:  int64Ptr(latency),
 		PacketLoss: floatPtr(0),
 	}
-	sample.CPUUsage, sample.MemUsage = parseMikrotikResource(stringifyMap(resource))
+	resMap := stringifyMap(resource)
+	sample.CPUUsage, sample.MemUsage = parseMikrotikResource(resMap)
+	if rawUp := strings.TrimSpace(resMap["uptime"]); rawUp != "" {
+		if secs := subscribers.ParseRouterOSUptime(rawUp); secs > 0 {
+			sample.UptimeSeconds = uint64Ptr(secs)
+		}
+	}
 
 	var activePPPRows []map[string]string
 	pppPolled := false

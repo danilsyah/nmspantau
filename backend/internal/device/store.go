@@ -41,7 +41,9 @@ func NewMySQLStore(db *sql.DB) *MySQLStore {
 const selectColumns = `id, name, device_type, connection_type, ip_address,
 	snmp_community, snmp_version, snmp_port,
 	mikrotik_username, mikrotik_password, mikrotik_port, mikrotik_use_tls,
-	uplink_interface, status, last_seen_at, created_at, updated_at`
+	uplink_interface, status, last_seen_at,
+	uptime_seconds, status_changed_at, last_offline_at, last_downtime_sec,
+	created_at, updated_at`
 
 func (s *MySQLStore) List(ctx context.Context, filter Filter) ([]Device, error) {
 	query := `SELECT ` + selectColumns + ` FROM rtrwnet_devices`
@@ -155,12 +157,39 @@ func (s *MySQLStore) Update(ctx context.Context, id int64, input Input) (Device,
 	return s.Get(ctx, id)
 }
 
-// MarkSeen records a successful SNMP response so the inventory reflects that
-// the device is reachable.
+// MarkSeen records a successful device poll so inventory reflects online state.
 func (s *MySQLStore) MarkSeen(ctx context.Context, id int64, seenAt time.Time) error {
+	return s.MarkSeenWithUptime(ctx, id, seenAt, nil)
+}
+
+// MarkSeenWithUptime records a successful poll along with optional hardware
+// uptime (in seconds). When recovering from offline, it computes and stores
+// last_downtime_sec and updates status_changed_at.
+func (s *MySQLStore) MarkSeenWithUptime(ctx context.Context, id int64, seenAt time.Time, uptimeSec *uint64) error {
+	at := seenAt.UTC()
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+	var uptimeVal any
+	if uptimeSec != nil {
+		uptimeVal = *uptimeSec
+	}
+
 	result, err := s.db.ExecContext(ctx,
-		`UPDATE rtrwnet_devices SET status = ?, last_seen_at = ? WHERE id = ?`,
-		StatusOnline, seenAt, id,
+		`UPDATE rtrwnet_devices
+		 SET last_downtime_sec = CASE
+		         WHEN status = 'offline' THEN GREATEST(0, TIMESTAMPDIFF(SECOND, COALESCE(status_changed_at, last_offline_at, ?), ?))
+		         ELSE last_downtime_sec
+		     END,
+		     status_changed_at = CASE
+		         WHEN status <> 'online' OR status_changed_at IS NULL THEN ?
+		         ELSE status_changed_at
+		     END,
+		     uptime_seconds = COALESCE(?, uptime_seconds),
+		     status = ?,
+		     last_seen_at = ?
+		 WHERE id = ?`,
+		at, at, at, uptimeVal, StatusOnline, at, id,
 	)
 	if err != nil {
 		return fmt.Errorf("mark device %d seen: %w", id, err)
@@ -171,17 +200,32 @@ func (s *MySQLStore) MarkSeen(ctx context.Context, id int64, seenAt time.Time) e
 		return fmt.Errorf("read updated rows: %w", err)
 	}
 	if affected == 0 {
-		return ErrNotFound
+		if _, err := s.Get(ctx, id); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
 // MarkOffline records that a periodic poll failed to reach the device without
-// overwriting its last_seen_at timestamp.
+// overwriting its last_seen_at timestamp. It stamps status_changed_at and
+// last_offline_at only upon entering offline so downtime accumulates accurately.
 func (s *MySQLStore) MarkOffline(ctx context.Context, id int64) error {
+	now := time.Now().UTC()
 	result, err := s.db.ExecContext(ctx,
-		`UPDATE rtrwnet_devices SET status = ? WHERE id = ?`,
-		StatusOffline, id,
+		`UPDATE rtrwnet_devices
+		 SET status_changed_at = CASE
+		         WHEN status <> 'offline' OR status_changed_at IS NULL THEN ?
+		         ELSE status_changed_at
+		     END,
+		     last_offline_at = CASE
+		         WHEN status <> 'offline' OR last_offline_at IS NULL THEN ?
+		         ELSE last_offline_at
+		     END,
+		     uptime_seconds = NULL,
+		     status = ?
+		 WHERE id = ?`,
+		now, now, StatusOffline, id,
 	)
 	if err != nil {
 		return fmt.Errorf("mark device %d offline: %w", id, err)
@@ -221,8 +265,12 @@ type scanner interface {
 
 func scanDevice(s scanner) (Device, error) {
 	var (
-		item     Device
-		lastSeen sql.NullTime
+		item            Device
+		lastSeen        sql.NullTime
+		uptimeSec       sql.NullInt64
+		statusChangedAt sql.NullTime
+		lastOfflineAt   sql.NullTime
+		lastDowntimeSec sql.NullInt64
 	)
 
 	err := s.Scan(
@@ -241,6 +289,10 @@ func scanDevice(s scanner) (Device, error) {
 		&item.UplinkInterface,
 		&item.Status,
 		&lastSeen,
+		&uptimeSec,
+		&statusChangedAt,
+		&lastOfflineAt,
+		&lastDowntimeSec,
 		&item.CreatedAt,
 		&item.UpdatedAt,
 	)
@@ -252,6 +304,44 @@ func scanDevice(s scanner) (Device, error) {
 	if lastSeen.Valid {
 		value := lastSeen.Time
 		item.LastSeenAt = &value
+	}
+	if statusChangedAt.Valid {
+		value := statusChangedAt.Time
+		item.StatusChangedAt = &value
+	}
+	if lastOfflineAt.Valid {
+		value := lastOfflineAt.Time
+		item.LastOfflineAt = &value
+	}
+	if lastDowntimeSec.Valid && lastDowntimeSec.Int64 >= 0 {
+		value := uint64(lastDowntimeSec.Int64)
+		item.LastDowntimeSeconds = &value
+	}
+
+	now := time.Now().UTC()
+	switch item.Status {
+	case StatusOnline:
+		if uptimeSec.Valid && uptimeSec.Int64 >= 0 {
+			val := uint64(uptimeSec.Int64)
+			item.UptimeSeconds = &val
+		} else if item.StatusChangedAt != nil {
+			if d := now.Sub(*item.StatusChangedAt); d > 0 {
+				val := uint64(d.Seconds())
+				item.UptimeSeconds = &val
+			}
+		}
+	case StatusOffline:
+		ref := item.StatusChangedAt
+		if ref == nil {
+			ref = item.LastOfflineAt
+		}
+		if ref != nil {
+			secs := uint64(0)
+			if d := now.Sub(*ref); d > 0 {
+				secs = uint64(d.Seconds())
+			}
+			item.DowntimeSeconds = &secs
+		}
 	}
 
 	return item, nil

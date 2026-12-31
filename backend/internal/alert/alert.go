@@ -16,6 +16,7 @@ import (
 type SourceType string
 
 const (
+	SourceDevice     SourceType = "device"
 	SourceONU        SourceType = "onu"
 	SourceInterface  SourceType = "interface"
 	SourceAnomaly    SourceType = "anomaly"
@@ -24,7 +25,7 @@ const (
 
 func (s SourceType) Valid() bool {
 	switch s {
-	case SourceONU, SourceInterface, SourceAnomaly, SourceSubscriber:
+	case SourceDevice, SourceONU, SourceInterface, SourceAnomaly, SourceSubscriber:
 		return true
 	default:
 		return false
@@ -50,19 +51,23 @@ func (s Status) Valid() bool {
 
 // Event is one state change worth notifying.
 type Event struct {
-	ID               int64      `json:"id"`
-	DeviceID         int64      `json:"deviceId"`
-	DeviceName       string     `json:"deviceName"`
-	Source           SourceType `json:"source"`
-	SubjectKey       string     `json:"subjectKey"`
-	SubjectName      string     `json:"subjectName"`
-	MACAddress       string     `json:"macAddress,omitempty"`
-	CallerID         string     `json:"callerId,omitempty"`
-	Status           Status     `json:"status"`
-	RxPowerDBm       *float64   `json:"rxPowerDbm,omitempty"`
-	TxPowerDBm       *float64   `json:"txPowerDbm,omitempty"`
-	PowerIsLastKnown bool       `json:"-"`
-	Message          string     `json:"message"`
+	ID                int64      `json:"id"`
+	DeviceID          int64      `json:"deviceId"`
+	DeviceName        string     `json:"deviceName"`
+	DeviceType        string     `json:"deviceType,omitempty"`
+	DeviceIP          string     `json:"deviceIp,omitempty"`
+	Source            SourceType `json:"source"`
+	SubjectKey        string     `json:"subjectKey"`
+	SubjectName       string     `json:"subjectName"`
+	MACAddress        string     `json:"macAddress,omitempty"`
+	CallerID          string     `json:"callerId,omitempty"`
+	Status            Status     `json:"status"`
+	RxPowerDBm        *float64   `json:"rxPowerDbm,omitempty"`
+	TxPowerDBm        *float64   `json:"txPowerDbm,omitempty"`
+	PowerIsLastKnown  bool       `json:"-"`
+	DowntimeStartedAt *time.Time `json:"-"`
+	DowntimeSeconds   *uint64    `json:"-"`
+	Message           string     `json:"message"`
 	SentToWA         bool       `json:"sentToWa"`
 	SentAt           *time.Time `json:"sentAt"`
 	Error            string     `json:"error,omitempty"`
@@ -85,11 +90,15 @@ func BuildMessage(event Event, at time.Time) string {
 }
 
 // BuildMessageWithBrand renders the notification body with the configured WiFi
-// brand header and, for ONU events, optical Rx/Tx power readings.
+// brand header and, for ONU/device events, optical power or downtime details.
 func BuildMessageWithBrand(event Event, brand string, at time.Time) string {
 	brand = strings.TrimSpace(brand)
 	if brand == "" {
 		brand = appsettings.DefaultBrandName
+	}
+
+	if event.Source == SourceDevice {
+		return buildDeviceMessage(event, brand, at)
 	}
 
 	label := "ONU"
@@ -140,6 +149,103 @@ func BuildMessageWithBrand(event Event, brand string, at time.Time) string {
 	}
 	lines = append(lines, fmt.Sprintf("🕒 Waktu: %s", timestamp))
 	return strings.Join(lines, "\n")
+}
+
+func buildDeviceMessage(event Event, brand string, at time.Time) string {
+	formatWIB := func(t time.Time) string {
+		local := t.In(jakarta)
+		return fmt.Sprintf(
+			"%02d %s %d %02d.%02d WIB",
+			local.Day(), monthNames[local.Month()-1], local.Year(), local.Hour(), local.Minute(),
+		)
+	}
+
+	devName := strings.TrimSpace(event.DeviceName)
+	if devName == "" {
+		devName = strings.TrimSpace(event.SubjectName)
+	}
+	devType := formatDeviceTypeLabel(event.DeviceType)
+	devIP := strings.TrimSpace(event.DeviceIP)
+
+	if event.Status == StatusOffline {
+		downAt := at
+		if event.DowntimeStartedAt != nil && !event.DowntimeStartedAt.IsZero() {
+			downAt = *event.DowntimeStartedAt
+		}
+		lines := []string{
+			fmt.Sprintf("🔴 [%s] Perangkat Down", brand),
+			fmt.Sprintf("🖥️ Perangkat: %s", devName),
+			fmt.Sprintf("📦 Jenis: %s", devType),
+		}
+		if devIP != "" {
+			lines = append(lines, fmt.Sprintf("🌐 IP Address: %s", devIP))
+		}
+		lines = append(lines, fmt.Sprintf("⏱️ Waktu Down: %s", formatWIB(downAt)))
+		return strings.Join(lines, "\n")
+	}
+
+	lines := []string{
+		fmt.Sprintf("🟢 [%s] Perangkat Online Kembali", brand),
+		fmt.Sprintf("🖥️ Perangkat: %s", devName),
+		fmt.Sprintf("📦 Jenis: %s", devType),
+	}
+	if devIP != "" {
+		lines = append(lines, fmt.Sprintf("🌐 IP Address: %s", devIP))
+	}
+	if event.DowntimeSeconds != nil {
+		lines = append(lines, fmt.Sprintf("⏳ Lama Downtime: %s", formatDurationID(*event.DowntimeSeconds)))
+	}
+	if event.DowntimeStartedAt != nil && !event.DowntimeStartedAt.IsZero() {
+		lines = append(lines, fmt.Sprintf("📅 Mulai Down: %s", formatWIB(*event.DowntimeStartedAt)))
+	}
+	lines = append(lines, fmt.Sprintf("🕒 Waktu Pulih: %s", formatWIB(at)))
+	return strings.Join(lines, "\n")
+}
+
+func formatDeviceTypeLabel(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "router":
+		return "Router"
+	case "switch":
+		return "Switch"
+	case "olt":
+		return "OLT"
+	case "onu":
+		return "ONU"
+	default:
+		if trimmed := strings.TrimSpace(raw); trimmed != "" {
+			return trimmed
+		}
+		return "Perangkat"
+	}
+}
+
+func formatDurationID(totalSeconds uint64) string {
+	if totalSeconds == 0 {
+		return "< 1d"
+	}
+	days := totalSeconds / 86400
+	hours := (totalSeconds % 86400) / 3600
+	minutes := (totalSeconds % 3600) / 60
+	seconds := totalSeconds % 60
+
+	parts := make([]string, 0, 3)
+	if days > 0 {
+		parts = append(parts, fmt.Sprintf("%dh", days))
+	}
+	if hours > 0 {
+		parts = append(parts, fmt.Sprintf("%dj", hours))
+	}
+	if minutes > 0 {
+		parts = append(parts, fmt.Sprintf("%dm", minutes))
+	}
+	if seconds > 0 && days == 0 {
+		parts = append(parts, fmt.Sprintf("%dd", seconds))
+	}
+	if len(parts) == 0 {
+		return fmt.Sprintf("%dd", seconds)
+	}
+	return strings.Join(parts, " ")
 }
 
 func isPPPoEName(name string) bool {

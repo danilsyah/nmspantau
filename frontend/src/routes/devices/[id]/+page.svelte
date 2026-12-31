@@ -5,7 +5,14 @@
 	import TablePagination from '#lib/components/TablePagination.svelte';
 	import TrafficChart from '#lib/components/TrafficChart.svelte';
 	import type { ActionData, PageData } from './$types';
-	import { formatBps, formatDateTime, formatLatency, formatPercent } from '#lib/format';
+	import {
+		formatBps,
+		formatDateTime,
+		formatDurationSeconds,
+		formatLatency,
+		formatPercent,
+		formatShortDateTime
+	} from '#lib/format';
 	import { connectionSummary, statusLabel, typeLabel } from '#lib/types';
 
 	let { data, form }: { data: PageData; form: ActionData } = $props();
@@ -145,6 +152,38 @@
 					<div class="meta-row">
 						<dt>Username</dt>
 						<dd class="mono">{device.mikrotikUsername}</dd>
+					</div>
+				{/if}
+				<div class="meta-row">
+					<dt>{device.status === 'offline' ? 'Downtime' : 'Uptime'}</dt>
+					<dd class="mono">
+						{#if device.status === 'online'}
+							<span style="color: var(--success, #15803d); font-weight: 600;">
+								{formatDurationSeconds(device.uptimeSeconds)}
+							</span>
+						{:else if device.status === 'offline'}
+							<span style="color: var(--danger, #dc2626); font-weight: 600;">
+								{formatDurationSeconds(device.downtimeSeconds)}
+							</span>
+							{#if device.statusChangedAt || device.lastOfflineAt}
+								<span class="muted">
+									(mulai {formatShortDateTime(device.statusChangedAt ?? device.lastOfflineAt)} WIB)
+								</span>
+							{/if}
+						{:else}
+							—
+						{/if}
+					</dd>
+				</div>
+				{#if device.lastDowntimeSeconds !== null && device.lastDowntimeSeconds !== undefined}
+					<div class="meta-row">
+						<dt>Downtime terakhir</dt>
+						<dd class="mono">
+							{formatDurationSeconds(device.lastDowntimeSeconds)}
+							{#if device.lastOfflineAt}
+								<span class="muted">({formatShortDateTime(device.lastOfflineAt)} WIB)</span>
+							{/if}
+						</dd>
 					</div>
 				{/if}
 				<div class="meta-row">

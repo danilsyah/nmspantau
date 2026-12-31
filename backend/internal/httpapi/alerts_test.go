@@ -79,7 +79,7 @@ func TestListAlertsRejectsInvalidFilters(t *testing.T) {
 	cases := []string{
 		"/api/v1/alerts?limit=0",
 		"/api/v1/alerts?deviceId=abc",
-		"/api/v1/alerts?source=device",
+		"/api/v1/alerts?source=invalid",
 		"/api/v1/alerts?status=unknown",
 	}
 	for _, path := range cases {
@@ -89,6 +89,14 @@ func TestListAlertsRejectsInvalidFilters(t *testing.T) {
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("%s: expected 400, got %d", path, rec.Code)
 		}
+	}
+
+	// source=device is now a valid filter for device down/recovery alerts.
+	reqDev := httptest.NewRequest(http.MethodGet, "/api/v1/alerts?source=device", nil)
+	recDev := httptest.NewRecorder()
+	newAlertHandler(&stubAlertStore{}).ServeHTTP(recDev, reqDev)
+	if recDev.Code != http.StatusOK {
+		t.Fatalf("/api/v1/alerts?source=device: expected 200, got %d", recDev.Code)
 	}
 }
 

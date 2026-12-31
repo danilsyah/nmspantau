@@ -108,6 +108,11 @@ type Device struct {
 	UplinkInterfaces    []string       `json:"uplinkInterfaces"`
 	Status              Status         `json:"status"`
 	LastSeenAt          *time.Time     `json:"lastSeenAt"`
+	UptimeSeconds       *uint64        `json:"uptimeSeconds"`
+	DowntimeSeconds     *uint64        `json:"downtimeSeconds"`
+	LastDowntimeSeconds *uint64        `json:"lastDowntimeSeconds"`
+	StatusChangedAt     *time.Time     `json:"statusChangedAt"`
+	LastOfflineAt       *time.Time     `json:"lastOfflineAt"`
 	CreatedAt           time.Time      `json:"createdAt"`
 	UpdatedAt           time.Time      `json:"updatedAt"`
 }

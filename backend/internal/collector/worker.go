@@ -254,8 +254,17 @@ func (w *Worker) pollDevice(ctx context.Context, dev device.Device) {
 	}
 
 	if sample.Reachable {
-		if err := w.devices.MarkSeen(ctx, dev.ID, recordedAt); err != nil {
-			w.logger.Error("failed to mark device online", "device_id", dev.ID, "error", err)
+		type uptimeMarker interface {
+			MarkSeenWithUptime(ctx context.Context, id int64, seenAt time.Time, uptimeSec *uint64) error
+		}
+		var markErr error
+		if marker, ok := w.devices.(uptimeMarker); ok {
+			markErr = marker.MarkSeenWithUptime(ctx, dev.ID, recordedAt, sample.UptimeSeconds)
+		} else {
+			markErr = w.devices.MarkSeen(ctx, dev.ID, recordedAt)
+		}
+		if markErr != nil {
+			w.logger.Error("failed to mark device online", "device_id", dev.ID, "error", markErr)
 		}
 		return
 	}

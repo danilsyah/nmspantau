@@ -20,6 +20,11 @@ export interface Device {
 	uplinkInterfaces?: string[];
 	status: DeviceStatus;
 	lastSeenAt: string | null;
+	uptimeSeconds?: number | null;
+	downtimeSeconds?: number | null;
+	lastDowntimeSeconds?: number | null;
+	statusChangedAt?: string | null;
+	lastOfflineAt?: string | null;
 	createdAt: string;
 	updatedAt: string;
 }
@@ -123,7 +128,7 @@ export function pingStatusLabel(value: PingStatus): string {
 	return PING_STATUS_LABELS[value] ?? value;
 }
 
-export type AlertSource = 'onu' | 'interface' | 'anomaly' | 'subscriber';
+export type AlertSource = 'device' | 'onu' | 'interface' | 'anomaly' | 'subscriber';
 export type AlertStatus = 'online' | 'offline' | 'anomaly';
 
 export interface AlertEvent {
@@ -145,6 +150,7 @@ export interface AlertEvent {
 }
 
 export const ALERT_SOURCE_LABELS: Record<AlertSource, string> = {
+	device: 'Perangkat',
 	onu: 'ONU',
 	interface: 'Interface',
 	anomaly: 'Anomali',

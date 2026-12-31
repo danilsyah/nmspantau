@@ -6,9 +6,23 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"nmsjaringanku/backend/internal/metrics"
 )
+
+// DeviceState is the current operational status and downtime metadata of a
+// monitored network device (router, switch, OLT, or ONU).
+type DeviceState struct {
+	DeviceID        int64
+	DeviceName      string
+	DeviceType      string
+	IPAddress       string
+	Status          string
+	StatusChangedAt *time.Time
+	LastOfflineAt   *time.Time
+	LastDowntimeSec *uint64
+}
 
 // ONUState is the current status of one OLT ONU as stored by the collector.
 type ONUState struct {
@@ -22,8 +36,9 @@ type ONUState struct {
 	TxPowerDBm *float64
 }
 
-// Source reads the current state of ONUs and interfaces.
+// Source reads the current state of devices, ONUs, and interfaces.
 type Source interface {
+	CurrentDevices(ctx context.Context) ([]DeviceState, error)
 	CurrentONUs(ctx context.Context) ([]ONUState, error)
 	CurrentInterfaces(ctx context.Context) ([]metrics.InterfaceState, error)
 }
@@ -34,6 +49,52 @@ type MySQLSource struct {
 
 func NewMySQLSource(db *sql.DB) *MySQLSource {
 	return &MySQLSource{db: db}
+}
+
+func (s *MySQLSource) CurrentDevices(ctx context.Context) ([]DeviceState, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT id, name, device_type, ip_address, status,
+		        status_changed_at, last_offline_at, last_downtime_sec
+		 FROM rtrwnet_devices
+		 ORDER BY id ASC`,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list device states: %w", err)
+	}
+	defer rows.Close()
+
+	items := make([]DeviceState, 0)
+	for rows.Next() {
+		var (
+			item            DeviceState
+			statusChangedAt sql.NullTime
+			lastOfflineAt   sql.NullTime
+			lastDowntimeSec sql.NullInt64
+		)
+		if err := rows.Scan(
+			&item.DeviceID, &item.DeviceName, &item.DeviceType, &item.IPAddress,
+			&item.Status, &statusChangedAt, &lastOfflineAt, &lastDowntimeSec,
+		); err != nil {
+			return nil, fmt.Errorf("scan device state: %w", err)
+		}
+		if statusChangedAt.Valid {
+			t := statusChangedAt.Time.UTC()
+			item.StatusChangedAt = &t
+		}
+		if lastOfflineAt.Valid {
+			t := lastOfflineAt.Time.UTC()
+			item.LastOfflineAt = &t
+		}
+		if lastDowntimeSec.Valid && lastDowntimeSec.Int64 >= 0 {
+			v := uint64(lastDowntimeSec.Int64)
+			item.LastDowntimeSec = &v
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate device states: %w", err)
+	}
+	return items, nil
 }
 
 func (s *MySQLSource) CurrentONUs(ctx context.Context) ([]ONUState, error) {

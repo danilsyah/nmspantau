@@ -118,6 +118,7 @@ func (w *Worker) RunOnce(ctx context.Context) {
 	}
 
 	transitions := make([]stateEntry, 0)
+	now := time.Now().UTC()
 	for key, current := range states {
 		prev, exists := previous[key]
 		if !exists {
@@ -126,6 +127,32 @@ func (w *Worker) RunOnce(ctx context.Context) {
 		from, okFrom := alertableStatus(prev.status)
 		to, okTo := alertableStatus(current.status)
 		if okFrom && okTo && from != to {
+			if current.event.Source == SourceDevice {
+				if to == StatusOffline {
+					if current.event.DowntimeStartedAt == nil {
+						t := now
+						current.event.DowntimeStartedAt = &t
+					}
+					// Remember downtime start inside w.seen so recovery can compute
+					// exact duration even if DB columns weren't populated.
+					updated := states[key]
+					updated.event.DowntimeStartedAt = current.event.DowntimeStartedAt
+					w.mu.Lock()
+					w.seen[key] = updated
+					w.mu.Unlock()
+				} else if to == StatusOnline {
+					if current.event.DowntimeStartedAt == nil && prev.event.DowntimeStartedAt != nil {
+						current.event.DowntimeStartedAt = prev.event.DowntimeStartedAt
+					}
+					if current.event.DowntimeSeconds == nil && current.event.DowntimeStartedAt != nil {
+						secs := uint64(0)
+						if d := now.Sub(*current.event.DowntimeStartedAt); d > 0 {
+							secs = uint64(d.Seconds())
+						}
+						current.event.DowntimeSeconds = &secs
+					}
+				}
+			}
 			if to == StatusOffline && current.event.Source == SourceONU {
 				if current.event.MACAddress == "" && prev.event.MACAddress != "" {
 					current.event.MACAddress = prev.event.MACAddress
@@ -164,6 +191,32 @@ func (w *Worker) RunOnce(ctx context.Context) {
 
 func (w *Worker) snapshot(ctx context.Context) (map[string]stateEntry, error) {
 	states := make(map[string]stateEntry)
+
+	devices, err := w.source.CurrentDevices(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, dev := range devices {
+		key := "device:" + strconv.FormatInt(dev.DeviceID, 10)
+		downStart := dev.LastOfflineAt
+		if dev.Status == string(StatusOffline) && dev.StatusChangedAt != nil {
+			downStart = dev.StatusChangedAt
+		}
+		states[key] = stateEntry{
+			status: dev.Status,
+			event: Event{
+				DeviceID:          dev.DeviceID,
+				DeviceName:        dev.DeviceName,
+				DeviceType:        dev.DeviceType,
+				DeviceIP:          dev.IPAddress,
+				Source:            SourceDevice,
+				SubjectKey:        strconv.FormatInt(dev.DeviceID, 10),
+				SubjectName:       dev.DeviceName,
+				DowntimeStartedAt: downStart,
+				DowntimeSeconds:   dev.LastDowntimeSec,
+			},
+		}
+	}
 
 	onus, err := w.source.CurrentONUs(ctx)
 	if err != nil {

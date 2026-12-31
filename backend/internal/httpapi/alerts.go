@@ -43,7 +43,7 @@ func (s *Server) listAlerts(c *gin.Context) {
 		filter.Source = alert.SourceType(raw)
 		if !filter.Source.Valid() {
 			writeError(c, http.StatusBadRequest, "invalid_source", "Sumber alert tidak valid.", map[string]string{
-				"source": "Gunakan onu, interface, atau anomaly.",
+				"source": "Gunakan device, onu, interface, subscriber, atau anomaly.",
 			})
 			return
 		}

@@ -117,6 +117,11 @@ func (p *SNMPPoller) Poll(ctx context.Context, dev device.Device) Sample {
 		LatencyMS:  int64Ptr(latency),
 		PacketLoss: floatPtr(0),
 	}
+	if len(packet.Variables) > 0 {
+		if ticks, ok := pduUint64(packet.Variables[0]); ok {
+			sample.UptimeSeconds = uint64Ptr(ticks / 100)
+		}
+	}
 
 	if cpuPDUs, err := client.BulkWalkAll(oidHRProcessorLoad); err == nil {
 		sample.CPUUsage = parseCPUUsage(cpuPDUs)

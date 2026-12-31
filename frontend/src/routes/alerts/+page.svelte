@@ -61,6 +61,7 @@
 
 	const sourceFilters: { value: 'all' | AlertSource; label: string }[] = [
 		{ value: 'all', label: 'Semua sumber' },
+		{ value: 'device', label: 'Perangkat' },
 		{ value: 'onu', label: 'ONU' },
 		{ value: 'interface', label: 'Interface' },
 		{ value: 'subscriber', label: 'Pelanggan Aktif' },
@@ -101,8 +102,8 @@
 		<p class="eyebrow">Modul sistem</p>
 		<h1>Notifikasi</h1>
 		<p class="muted">
-			Riwayat perubahan status ONU, interface, dan deteksi anomali (flapping/intermittent) yang
-			terdeteksi collector, beserta hasil pengiriman ke WhatsApp dan Telegram.
+			Riwayat perubahan status perangkat, ONU, interface, dan deteksi anomali (flapping/intermittent)
+			yang terdeteksi collector, beserta hasil pengiriman ke WhatsApp dan Telegram.
 		</p>
 	</div>
 	<div class="onu-head-actions">
@@ -137,7 +138,7 @@
 	label="Ringkasan notifikasi"
 	items={[
 		{ label: 'Total notifikasi', value: counts.all, hint: 'Maksimal 200 kejadian terbaru', tone: 'primary' },
-		{ label: 'Offline', value: counts.offline, hint: 'ONU atau interface terputus', tone: 'danger' },
+		{ label: 'Offline', value: counts.offline, hint: 'Perangkat, ONU, atau interface terputus', tone: 'danger' },
 		{ label: 'Online kembali', value: counts.online, hint: 'Pemulihan koneksi', tone: 'success' },
 		{ label: 'Gagal kirim', value: counts.failed, hint: 'Periksa gateway WA / Telegram', tone: 'warning' }
 	]}

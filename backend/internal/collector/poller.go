@@ -42,6 +42,7 @@ type Sample struct {
 	RecordedAt        time.Time
 	Reachable         bool
 	LatencyMS         *int64
+	UptimeSeconds     *uint64
 	CPUUsage          *float64
 	MemUsage          *float64
 	IfInOctets        *uint64

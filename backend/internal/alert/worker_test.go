@@ -14,8 +14,13 @@ import (
 )
 
 type fakeSource struct {
+	devices    []DeviceState
 	onus       []ONUState
 	interfaces []metrics.InterfaceState
+}
+
+func (f *fakeSource) CurrentDevices(context.Context) ([]DeviceState, error) {
+	return f.devices, nil
 }
 
 func (f *fakeSource) CurrentONUs(context.Context) ([]ONUState, error) {
@@ -316,6 +321,88 @@ func TestWorkerIncludesBrandAndLastKnownOpticalPowerOnOffline(t *testing.T) {
 	} {
 		if !strings.Contains(bySource[SourceInterface], want) {
 			t.Fatalf("expected %q in interface message %q", want, bySource[SourceInterface])
+		}
+	}
+}
+
+func TestWorkerDeviceDownAndRecoveryWithDowntimeDuration(t *testing.T) {
+	downAt := time.Date(2026, 12, 31, 1, 15, 0, 0, time.UTC) // 08.15 WIB
+	downtimeSec := uint64(870)                               // 14m 30d
+
+	source := &fakeSource{
+		devices: []DeviceState{
+			{
+				DeviceID:   16,
+				DeviceName: "OLT-E-CDATA-01",
+				DeviceType: "olt",
+				IPAddress:  "103.115.20.20",
+				Status:     "online",
+			},
+		},
+	}
+	store := &fakeStore{}
+	waNotifier := &fakeNotifier{}
+	tgNotifier := &fakeNotifier{}
+	worker := NewWorker(
+		source,
+		store,
+		waNotifier,
+		slog.New(slog.NewTextHandler(io.Discard, nil)),
+		WorkerOptions{
+			TelegramNotifier: tgNotifier,
+			BrandReader:      &stubBrandReader{settings: appsettings.Settings{BrandName: "AsyaRaya.Net"}},
+		},
+	)
+	ctx := context.Background()
+
+	// Initial snapshot caches state without notifying.
+	worker.RunOnce(ctx)
+	if len(waNotifier.events) != 0 {
+		t.Fatalf("expected 0 alerts on init, got %d", len(waNotifier.events))
+	}
+
+	// Device goes DOWN.
+	source.devices[0].Status = "offline"
+	source.devices[0].StatusChangedAt = &downAt
+	source.devices[0].LastOfflineAt = &downAt
+	worker.RunOnce(ctx)
+
+	if len(waNotifier.events) != 1 || len(tgNotifier.events) != 1 {
+		t.Fatalf("expected 1 down alert on WA & TG, got wa=%d tg=%d", len(waNotifier.events), len(tgNotifier.events))
+	}
+	downMsg := waNotifier.events[0].Message
+	for _, want := range []string{
+		"[AsyaRaya.Net] Perangkat Down",
+		"Perangkat: OLT-E-CDATA-01",
+		"Jenis: OLT",
+		"IP Address: 103.115.20.20",
+		"Waktu Down: 31 Des 2026 08.15 WIB",
+	} {
+		if !strings.Contains(downMsg, want) {
+			t.Fatalf("expected %q in device down message:\n%s", want, downMsg)
+		}
+	}
+
+	// Device recovers ONLINE after 14m 30d.
+	source.devices[0].Status = "online"
+	source.devices[0].LastOfflineAt = &downAt
+	source.devices[0].LastDowntimeSec = &downtimeSec
+	worker.RunOnce(ctx)
+
+	if len(waNotifier.events) != 2 || len(tgNotifier.events) != 2 {
+		t.Fatalf("expected recovery alert on WA & TG, got wa=%d tg=%d", len(waNotifier.events), len(tgNotifier.events))
+	}
+	upMsg := waNotifier.events[1].Message
+	for _, want := range []string{
+		"[AsyaRaya.Net] Perangkat Online Kembali",
+		"Perangkat: OLT-E-CDATA-01",
+		"Jenis: OLT",
+		"Lama Downtime: 14m 30d",
+		"Mulai Down: 31 Des 2026 08.15 WIB",
+		"Waktu Pulih:",
+	} {
+		if !strings.Contains(upMsg, want) {
+			t.Fatalf("expected %q in device recovery message:\n%s", want, upMsg)
 		}
 	}
 }
