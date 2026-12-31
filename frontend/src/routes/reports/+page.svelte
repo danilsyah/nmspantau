@@ -5,8 +5,19 @@
 	import ReportSlaModal from '#lib/components/ReportSlaModal.svelte';
 	import ReportTrendChart from '#lib/components/ReportTrendChart.svelte';
 	import StatGrid from '#lib/components/StatGrid.svelte';
-	import { formatBps, formatLatency, formatPercent, formatShortDateTime } from '#lib/format';
-	import type { ReportChartMetric, ReportMode } from '#lib/types';
+	import {
+		formatBps,
+		formatDurationSeconds,
+		formatLatency,
+		formatPercent,
+		formatShortDateTime
+	} from '#lib/format';
+	import {
+		statusLabel,
+		typeLabel,
+		type ReportChartMetric,
+		type ReportMode
+	} from '#lib/types';
 	import type { ActionData, PageData } from './$types';
 
 	let { data, form }: { data: PageData; form: ActionData } = $props();
@@ -22,6 +33,16 @@
 	let slaModalOpen = $state(false);
 
 	const report = $derived(data.report);
+	const deviceDowntimes = $derived(report?.deviceDowntimes ?? []);
+	const totalDeviceDownSummary = $derived.by(() => {
+		let downCount = 0;
+		let downtimeSeconds = 0;
+		for (const item of deviceDowntimes) {
+			downCount += item.downCount;
+			downtimeSeconds += item.downtimeSeconds;
+		}
+		return { downCount, downtimeSeconds };
+	});
 	const hasInternetPing = $derived(
 		(report?.internet.totalPingChecks ?? 0) > 0 || (report?.internet.avgPacketLoss ?? null) !== null
 	);
@@ -591,6 +612,90 @@
 			{/if}
 		</section>
 	</div>
+
+	<section class="card">
+		<div class="card-head">
+			<div>
+				<h2 class="card-title">Rekap Downtime per Perangkat</h2>
+				<p class="card-subtitle">
+					Frekuensi kejadian perangkat down dan akumulasi durasi off selama periode {report.period
+						.label}.
+				</p>
+			</div>
+			<span class="chip">
+				{totalDeviceDownSummary.downCount.toLocaleString('id-ID')}× down · total off {totalDeviceDownSummary.downtimeSeconds >
+				0
+					? formatDurationSeconds(totalDeviceDownSummary.downtimeSeconds)
+					: '0d'}
+			</span>
+		</div>
+
+		{#if deviceDowntimes.length === 0}
+			<div class="empty">
+				<h3>Belum ada data perangkat pada periode ini</h3>
+				<p>Data ketersediaan perangkat akan terisi otomatis oleh collector.</p>
+			</div>
+		{:else}
+			<div class="table-wrap">
+				<table class="data-table">
+					<thead>
+						<tr>
+							<th>Perangkat</th>
+							<th>Tipe</th>
+							<th>Status</th>
+							<th>Uptime</th>
+							<th>Jumlah Down</th>
+							<th>Total Durasi Off</th>
+							<th>Down Terakhir</th>
+						</tr>
+					</thead>
+					<tbody>
+						{#each deviceDowntimes as item (item.deviceId)}
+							<tr>
+								<td>
+									<div class="onu-duration">
+										<a
+											class="device-name"
+											href={resolve('/devices/[id]', { id: String(item.deviceId) })}
+										>
+											<strong>{item.deviceName}</strong>
+										</a>
+										<span class="onu-sub mono">{item.ipAddress}</span>
+									</div>
+								</td>
+								<td><span class="chip">{typeLabel(item.deviceType)}</span></td>
+								<td>
+									<span class={`status ${item.currentStatus}`}>
+										{statusLabel(item.currentStatus)}
+									</span>
+								</td>
+								<td class="mono">{formatPercent(item.uptimePct)}</td>
+								<td class="mono">
+									{#if item.downCount > 0}
+										<span class="status" class:offline={item.downCount >= 5} class:anomaly={item.downCount < 5}>
+											{item.downCount.toLocaleString('id-ID')}×
+										</span>
+									{:else}
+										<span class="status online">0×</span>
+									{/if}
+								</td>
+								<td class="mono">
+									{#if item.downtimeSeconds > 0}
+										<strong>{formatDurationSeconds(item.downtimeSeconds)}</strong>
+									{:else}
+										<span class="muted">0d</span>
+									{/if}
+								</td>
+								<td class="mono">
+									{item.lastOfflineAt ? `${formatShortDateTime(item.lastOfflineAt)} WIB` : '—'}
+								</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</div>
+		{/if}
+	</section>
 
 	<section class="card">
 		<div class="card-head">

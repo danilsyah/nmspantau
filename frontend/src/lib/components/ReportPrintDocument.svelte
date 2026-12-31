@@ -4,11 +4,12 @@
 	import {
 		formatBps,
 		formatDateTime,
+		formatDurationSeconds,
 		formatLatency,
 		formatPercent,
 		formatShortDateTime
 	} from '#lib/format';
-	import type { NOCReport, ReportChartMetric } from '#lib/types';
+	import { statusLabel, typeLabel, type NOCReport, type ReportChartMetric } from '#lib/types';
 
 	interface Props {
 		report: NOCReport;
@@ -75,6 +76,17 @@
 			return 'Ketersediaan 40% · Kestabilan 35% · Optik ONU 25%';
 		}
 		return 'Ketersediaan 55% · Kestabilan 45%';
+	});
+
+	const deviceDowntimes = $derived(report.deviceDowntimes ?? []);
+	const totalDeviceDowntime = $derived.by(() => {
+		let count = 0;
+		let seconds = 0;
+		for (const item of deviceDowntimes) {
+			count += item.downCount;
+			seconds += item.downtimeSeconds;
+		}
+		return { count, seconds };
 	});
 
 	const uptimeTone = $derived(
@@ -395,7 +407,78 @@
 
 	<section class="rpd-section allow-break">
 		<div class="rpd-sec-head">
-			<h2 class="rpd-sec-title">4. Kualitas Jaringan Internet per Target Ping</h2>
+			<h2 class="rpd-sec-title">4. Rekap Downtime per Perangkat</h2>
+			<p class="rpd-sec-note">
+				Total {totalDeviceDowntime.count.toLocaleString('id-ID')}× down · durasi off {totalDeviceDowntime.seconds >
+				0
+					? formatDurationSeconds(totalDeviceDowntime.seconds)
+					: '0d'}
+			</p>
+		</div>
+
+		{#if deviceDowntimes.length === 0}
+			<div class="rpd-empty">Belum ada data perangkat pada periode ini.</div>
+		{:else}
+			<table class="rpd-table">
+				<colgroup>
+					<col style="width: 26%" />
+					<col style="width: 10%" />
+					<col style="width: 11%" />
+					<col style="width: 11%" />
+					<col style="width: 12%" />
+					<col style="width: 14%" />
+					<col style="width: 16%" />
+				</colgroup>
+				<thead>
+					<tr>
+						<th>Perangkat</th>
+						<th>Tipe</th>
+						<th>Status</th>
+						<th class="num">Uptime</th>
+						<th class="num">Jumlah Down</th>
+						<th class="num">Durasi Off</th>
+						<th class="num">Down Terakhir</th>
+					</tr>
+				</thead>
+				<tbody>
+					{#each deviceDowntimes as item (item.deviceId)}
+						<tr>
+							<td>
+								<span class="rpd-cell-main">{item.deviceName}</span>
+								<span class="rpd-subtext mono">{item.ipAddress}</span>
+							</td>
+							<td><span class="rpd-pill neutral">{typeLabel(item.deviceType)}</span></td>
+							<td>
+								<span class={`rpd-pill ${item.currentStatus === 'online' ? 'good' : 'bad'}`}>
+									{statusLabel(item.currentStatus)}
+								</span>
+							</td>
+							<td class="num">{formatPercent(item.uptimePct)}</td>
+							<td class="num">
+								<span
+									class={`rpd-pill ${item.downCount === 0 ? 'good' : item.downCount >= 5 ? 'bad' : 'warn'}`}
+								>
+									{item.downCount.toLocaleString('id-ID')}×
+								</span>
+							</td>
+							<td class="num">
+								<strong>
+									{item.downtimeSeconds > 0 ? formatDurationSeconds(item.downtimeSeconds) : '0d'}
+								</strong>
+							</td>
+							<td class="num">
+								{item.lastOfflineAt ? `${formatShortDateTime(item.lastOfflineAt)} WIB` : '—'}
+							</td>
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+		{/if}
+	</section>
+
+	<section class="rpd-section allow-break">
+		<div class="rpd-sec-head">
+			<h2 class="rpd-sec-title">5. Kualitas Jaringan Internet per Target Ping</h2>
 			<p class="rpd-sec-note">
 				{(report.internet.pingSources?.length ?? 0) > 0
 					? `Sumber Router: ${report.internet.pingSources?.join(', ')} · ${report.internet.totalPingChecks.toLocaleString('id-ID')} cek`
@@ -450,7 +533,7 @@
 
 	<section class="rpd-section allow-break">
 		<div class="rpd-sec-head">
-			<h2 class="rpd-sec-title">5. Top 10 Subjek Paling Sering Bermasalah</h2>
+			<h2 class="rpd-sec-title">6. Top 10 Subjek Paling Sering Bermasalah</h2>
 			<p class="rpd-sec-note">
 				Evaluasi harian ({report.stability.activeDays ?? 1} hari aktif) · total {report.stability
 					.totalIncidents} transisi

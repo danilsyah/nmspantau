@@ -174,17 +174,36 @@ func (s *MySQLStore) RefreshRollups(ctx context.Context, daysBack int) error {
 	nowWIB := s.nowFn().In(jakarta)
 	startWIB := time.Date(nowWIB.Year(), nowWIB.Month(), nowWIB.Day(), 0, 0, 0, 0, jakarta).AddDate(0, 0, -(daysBack - 1))
 	startUTC := startWIB.UTC()
+	lookbackUTC := startUTC.Add(-5 * time.Minute)
 
 	if _, err := s.db.ExecContext(ctx,
 		`INSERT INTO daily_device_rollups (
 			day_date, device_id, sample_count, reachable_count,
+			down_count, downtime_seconds,
 			avg_latency_ms, max_latency_ms, avg_packet_loss,
 			avg_rx_bps, max_rx_bps, avg_tx_bps, max_tx_bps
 		)
-		SELECT DATE(recorded_at + INTERVAL 7 HOUR) AS day_date,
+		WITH ordered AS (
+			SELECT
+				device_id,
+				recorded_at,
+				DATE(recorded_at + INTERVAL 7 HOUR) AS day_date,
+				reachable,
+				latency_ms,
+				packet_loss,
+				rx_bps,
+				tx_bps,
+				LAG(reachable) OVER (PARTITION BY device_id ORDER BY recorded_at ASC, id ASC) AS prev_reachable,
+				LEAD(recorded_at) OVER (PARTITION BY device_id ORDER BY recorded_at ASC, id ASC) AS next_recorded_at
+			FROM network_metrics
+			WHERE recorded_at >= ?
+		)
+		SELECT day_date,
 		       device_id,
 		       COUNT(*) AS sample_count,
 		       SUM(CASE WHEN reachable THEN 1 ELSE 0 END) AS reachable_count,
+		       SUM(CASE WHEN reachable = 0 AND (prev_reachable IS NULL OR prev_reachable = 1) THEN 1 ELSE 0 END) AS down_count,
+		       SUM(CASE WHEN reachable = 0 THEN LEAST(GREATEST(COALESCE(TIMESTAMPDIFF(SECOND, recorded_at, next_recorded_at), 30), 1), 120) ELSE 0 END) AS downtime_seconds,
 		       AVG(latency_ms) AS avg_latency_ms,
 		       MAX(latency_ms) AS max_latency_ms,
 		       AVG(packet_loss) AS avg_packet_loss,
@@ -192,12 +211,14 @@ func (s *MySQLStore) RefreshRollups(ctx context.Context, daysBack int) error {
 		       MAX(rx_bps) AS max_rx_bps,
 		       CAST(AVG(tx_bps) AS UNSIGNED) AS avg_tx_bps,
 		       MAX(tx_bps) AS max_tx_bps
-		FROM network_metrics
+		FROM ordered
 		WHERE recorded_at >= ?
-		GROUP BY DATE(recorded_at + INTERVAL 7 HOUR), device_id
+		GROUP BY day_date, device_id
 		ON DUPLICATE KEY UPDATE
 		    sample_count = VALUES(sample_count),
 		    reachable_count = VALUES(reachable_count),
+		    down_count = VALUES(down_count),
+		    downtime_seconds = VALUES(downtime_seconds),
 		    avg_latency_ms = VALUES(avg_latency_ms),
 		    max_latency_ms = VALUES(max_latency_ms),
 		    avg_packet_loss = VALUES(avg_packet_loss),
@@ -205,7 +226,7 @@ func (s *MySQLStore) RefreshRollups(ctx context.Context, daysBack int) error {
 		    max_rx_bps = VALUES(max_rx_bps),
 		    avg_tx_bps = VALUES(avg_tx_bps),
 		    max_tx_bps = VALUES(max_tx_bps)`,
-		startUTC,
+		lookbackUTC, startUTC,
 	); err != nil {
 		return fmt.Errorf("refresh daily device rollups: %w", err)
 	}
@@ -392,12 +413,13 @@ func (s *MySQLStore) Generate(ctx context.Context, filter Filter) (Report, error
 	}
 
 	var (
-		internet    InternetQuality
-		traffic     TrafficSummary
-		sub         SubscriberQuality
-		rawStab     stabilityScanResult
-		tasks       TaskSummary
-		physIfaces  []string
+		internet        InternetQuality
+		traffic         TrafficSummary
+		sub             SubscriberQuality
+		rawStab         stabilityScanResult
+		tasks           TaskSummary
+		deviceDowntimes []DeviceDowntimeReport
+		physIfaces      []string
 
 		internetBuckets, ensureInternetBucket = newBucketHelper()
 		trafficBuckets, ensureTrafficBucket   = newBucketHelper()
@@ -426,7 +448,17 @@ func (s *MySQLStore) Generate(ctx context.Context, filter Filter) (Report, error
 	}
 
 	var wg sync.WaitGroup
-	wg.Add(5)
+	wg.Add(6)
+
+	go func() {
+		defer wg.Done()
+		res, qErr := s.loadDeviceDowntimes(queryCtx, period, filter.DeviceID)
+		if qErr != nil {
+			recordErr(qErr)
+			return
+		}
+		deviceDowntimes = res
+	}()
 
 	go func() {
 		defer wg.Done()
@@ -538,6 +570,7 @@ func (s *MySQLStore) Generate(ctx context.Context, filter Filter) (Report, error
 		Stability:           stab,
 		Traffic:             traffic,
 		Tasks:               tasks,
+		DeviceDowntimes:     deviceDowntimes,
 		Series:              series,
 		GeneratedAt:         now,
 	}
@@ -1677,6 +1710,68 @@ func (s *MySQLStore) enrichUnstableIdentifiers(ctx context.Context, items []Unst
 			items[i].MACAddress = ifMACs[k]
 		}
 	}
+}
+
+func (s *MySQLStore) loadDeviceDowntimes(
+	ctx context.Context,
+	period ResolvedPeriod,
+	deviceID int64,
+) ([]DeviceDowntimeReport, error) {
+	query := `
+		SELECT d.id, d.name, d.device_type, d.ip_address, d.status, d.last_offline_at,
+		       COALESCE(SUM(r.sample_count), 0) AS total_samples,
+		       COALESCE(SUM(r.reachable_count), 0) AS reachable_samples,
+		       COALESCE(SUM(r.down_count), 0) AS down_count,
+		       COALESCE(SUM(r.downtime_seconds), 0) AS downtime_seconds
+		FROM rtrwnet_devices d
+		LEFT JOIN daily_device_rollups r
+		  ON r.device_id = d.id
+		 AND r.day_date >= ? AND r.day_date <= ?`
+	args := []any{period.FromDate, period.ToDate}
+	if deviceID > 0 {
+		query += ` WHERE d.id = ?`
+		args = append(args, deviceID)
+	}
+	query += ` GROUP BY d.id, d.name, d.device_type, d.ip_address, d.status, d.last_offline_at
+	           ORDER BY downtime_seconds DESC, down_count DESC, d.name ASC`
+
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("query per-device downtime rollups: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]DeviceDowntimeReport, 0)
+	for rows.Next() {
+		var (
+			item          DeviceDowntimeReport
+			lastOfflineAt sql.NullTime
+			reachable     int
+		)
+		if err := rows.Scan(
+			&item.DeviceID, &item.DeviceName, &item.DeviceType, &item.IPAddress,
+			&item.CurrentStatus, &lastOfflineAt,
+			&item.TotalSamples, &reachable, &item.DownCount, &item.DowntimeSeconds,
+		); err != nil {
+			return nil, fmt.Errorf("scan per-device downtime rollup: %w", err)
+		}
+		if item.TotalSamples >= reachable {
+			item.OfflineSamples = item.TotalSamples - reachable
+		}
+		if item.TotalSamples > 0 {
+			pct := round2(float64(reachable) * 100.0 / float64(item.TotalSamples))
+			item.UptimePct = &pct
+		}
+		if lastOfflineAt.Valid {
+			t := lastOfflineAt.Time.UTC()
+			item.LastOfflineAt = &t
+		}
+		out = append(out, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate per-device downtime rollups: %w", err)
+	}
+	return out, nil
 }
 
 func (s *MySQLStore) loadTaskSummary(ctx context.Context, period ResolvedPeriod, deviceID int64, now time.Time) (TaskSummary, error) {

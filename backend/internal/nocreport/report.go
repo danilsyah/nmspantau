@@ -183,6 +183,20 @@ type TaskSummary struct {
 	OverdueNow        int `json:"overdueNow"`
 }
 
+type DeviceDowntimeReport struct {
+	DeviceID        int64      `json:"deviceId"`
+	DeviceName      string     `json:"deviceName"`
+	DeviceType      string     `json:"deviceType"`
+	IPAddress       string     `json:"ipAddress"`
+	CurrentStatus   string     `json:"currentStatus"`
+	TotalSamples    int        `json:"totalSamples"`
+	OfflineSamples  int        `json:"offlineSamples"`
+	UptimePct       *float64   `json:"uptimePct"`
+	DownCount       int        `json:"downCount"`
+	DowntimeSeconds uint64     `json:"downtimeSeconds"`
+	LastOfflineAt   *time.Time `json:"lastOfflineAt,omitempty"`
+}
+
 type TrendBucket struct {
 	Bucket        string   `json:"bucket"` // YYYY-MM-DD or YYYY-MM
 	Label         string   `json:"label"`
@@ -208,10 +222,11 @@ type Report struct {
 	Internet            InternetQuality   `json:"internet"`
 	Subscribers         SubscriberQuality `json:"subscribers"`
 	Stability           StabilitySummary  `json:"stability"`
-	Traffic             TrafficSummary    `json:"traffic"`
-	Tasks               TaskSummary       `json:"tasks"`
-	Series              []TrendBucket     `json:"series"`
-	GeneratedAt         time.Time         `json:"generatedAt"`
+	Traffic             TrafficSummary         `json:"traffic"`
+	Tasks               TaskSummary            `json:"tasks"`
+	DeviceDowntimes     []DeviceDowntimeReport `json:"deviceDowntimes"`
+	Series              []TrendBucket          `json:"series"`
+	GeneratedAt         time.Time              `json:"generatedAt"`
 }
 
 // ResolvePeriod turns a user filter into concrete WIB date bounds and UTC timestamps.
@@ -468,6 +483,25 @@ func RenderCSV(r Report) ([]byte, error) {
 		})
 	}
 
+	if len(r.DeviceDowntimes) > 0 {
+		rows = append(rows,
+			[]string{},
+			[]string{"REKAP DOWNTIME PER PERANGKAT", "Tipe", "IP Address", "Status", "Uptime (%)", "Jumlah Down", "Durasi Off (detik)", "Durasi Off"},
+		)
+		for _, d := range r.DeviceDowntimes {
+			rows = append(rows, []string{
+				d.DeviceName,
+				strings.ToUpper(d.DeviceType),
+				d.IPAddress,
+				d.CurrentStatus,
+				formatOptFloat(d.UptimePct, 2),
+				strconv.Itoa(d.DownCount),
+				strconv.FormatUint(d.DowntimeSeconds, 10),
+				formatDurationShort(d.DowntimeSeconds),
+			})
+		}
+	}
+
 	rows = append(rows,
 		[]string{},
 		[]string{"TOP SUBJEK PALING SERING BERMASALAH", "Perangkat", "MAC Address", "Kategori", "Tingkat", "Transisi", "Putus", "Pulih"},
@@ -516,6 +550,14 @@ func BuildSummaryMessage(r Report, brand string, at time.Time) string {
 		trafficLine += fmt.Sprintf(" (%s)", r.Traffic.SourceLabel)
 	}
 
+	totalDevDown := 0
+	var totalDevDownSec uint64
+	for _, d := range r.DeviceDowntimes {
+		totalDevDown += d.DownCount
+		totalDevDownSec += d.DowntimeSeconds
+	}
+	deviceDownLine := fmt.Sprintf("🔌 Downtime Perangkat: %d× down (total off %s)", totalDevDown, formatDurationShort(totalDevDownSec))
+
 	lines := []string{
 		fmt.Sprintf("📊 [%s] Laporan Kualitas Jaringan NOC", brand),
 		fmt.Sprintf("📅 Periode: %s", r.Period.Label),
@@ -528,6 +570,7 @@ func BuildSummaryMessage(r Report, brand string, at time.Time) string {
 			formatOptFloat(r.Internet.MaxLatencyMs, 1),
 			formatOptFloat(r.Internet.AvgPacketLoss, 2),
 		),
+		deviceDownLine,
 		fmt.Sprintf("👥 Pelanggan: PPPoE avg %.0f (max %d) · Hotspot avg %.0f (max %d)",
 			r.Subscribers.AvgPPPoE, r.Subscribers.MaxPPPoE, r.Subscribers.AvgHotspot, r.Subscribers.MaxHotspot,
 		),
@@ -564,6 +607,34 @@ func formatBpsShort(bps uint64) string {
 	default:
 		return fmt.Sprintf("%d bps", bps)
 	}
+}
+
+func formatDurationShort(totalSeconds uint64) string {
+	if totalSeconds == 0 {
+		return "0d"
+	}
+	days := totalSeconds / 86400
+	hours := (totalSeconds % 86400) / 3600
+	minutes := (totalSeconds % 3600) / 60
+	seconds := totalSeconds % 60
+
+	parts := make([]string, 0, 3)
+	if days > 0 {
+		parts = append(parts, fmt.Sprintf("%dh", days))
+	}
+	if hours > 0 {
+		parts = append(parts, fmt.Sprintf("%dj", hours))
+	}
+	if minutes > 0 {
+		parts = append(parts, fmt.Sprintf("%dm", minutes))
+	}
+	if seconds > 0 && days == 0 {
+		parts = append(parts, fmt.Sprintf("%dd", seconds))
+	}
+	if len(parts) == 0 {
+		return fmt.Sprintf("%dd", seconds)
+	}
+	return strings.Join(parts, " ")
 }
 
 func bucketLabel(bucket, groupBy string) string {

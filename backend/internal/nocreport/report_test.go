@@ -55,14 +55,24 @@ func TestComputeHealthScoreAndExports(t *testing.T) {
 	rep := Report{
 		Period: ResolvedPeriod{Mode: ModeMonthly, Label: "Desember 2026", FromDate: "2026-12-01", ToDate: "2026-12-31"},
 		Health: health,
+		DeviceDowntimes: []DeviceDowntimeReport{
+			{
+				DeviceID: 6, DeviceName: "RO-X86", DeviceType: "router", IPAddress: "10.0.0.1",
+				CurrentStatus: "online", TotalSamples: 1000, OfflineSamples: 4,
+				UptimePct: &up, DownCount: 2, DowntimeSeconds: 185,
+			},
+		},
 		Series: []TrendBucket{{Bucket: "2026-12-20", Label: "20 Des", Incidents: 2}},
 	}
 	csvBytes, err := RenderCSV(rep)
-	if err != nil || !strings.Contains(string(csvBytes), "LAPORAN KUALITAS JARINGAN NOC") {
-		t.Fatalf("unexpected CSV output: err=%v", err)
+	if err != nil || !strings.Contains(string(csvBytes), "LAPORAN KUALITAS JARINGAN NOC") ||
+		!strings.Contains(string(csvBytes), "REKAP DOWNTIME PER PERANGKAT") ||
+		!strings.Contains(string(csvBytes), "RO-X86,ROUTER,10.0.0.1,online,99.80,2,185,3m 5d") {
+		t.Fatalf("unexpected CSV output: err=%v\n%s", err, string(csvBytes))
 	}
 	msg := BuildSummaryMessage(rep, "AsyaRaya.Net", time.Now().UTC())
-	if !strings.Contains(msg, "[AsyaRaya.Net]") || !strings.Contains(msg, "Desember 2026") {
+	if !strings.Contains(msg, "[AsyaRaya.Net]") || !strings.Contains(msg, "Desember 2026") ||
+		!strings.Contains(msg, "Downtime Perangkat: 2× down (total off 3m 5d)") {
 		t.Fatalf("unexpected summary message: %s", msg)
 	}
 }

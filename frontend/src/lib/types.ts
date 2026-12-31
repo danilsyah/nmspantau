@@ -682,6 +682,20 @@ export interface ReportTaskSummary {
 	overdueNow: number;
 }
 
+export interface ReportDeviceDowntime {
+	deviceId: number;
+	deviceName: string;
+	deviceType: DeviceType;
+	ipAddress: string;
+	currentStatus: DeviceStatus;
+	totalSamples: number;
+	offlineSamples: number;
+	uptimePct: number | null;
+	downCount: number;
+	downtimeSeconds: number;
+	lastOfflineAt?: string | null;
+}
+
 export interface ReportTrendBucket {
 	bucket: string;
 	label: string;
@@ -709,6 +723,7 @@ export interface NOCReport {
 	stability: ReportStability;
 	traffic: ReportTraffic;
 	tasks: ReportTaskSummary;
+	deviceDowntimes?: ReportDeviceDowntime[];
 	series: ReportTrendBucket[];
 	generatedAt: string;
 }
